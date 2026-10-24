@@ -143,11 +143,11 @@ public sealed class SettingsWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = _windowBrush;
         Foreground = _textBrush;
-        FontFamily = new System.Windows.Media.FontFamily("Segoe UI");
+        FontFamily = WindowsUiFontFamily();
         FontSize = 13;
 
         InitializeFields(_currentSettings);
-        var root = new Grid { Margin = new Thickness(12) };
+        var root = new Grid { Margin = new Thickness(8, 12, 12, 12) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -161,12 +161,12 @@ public sealed class SettingsWindow : Window
         root.Children.Add(heading);
 
         var body = new Grid();
-        _navigationColumn = new ColumnDefinition { Width = new GridLength(154) };
+        _navigationColumn = new ColumnDefinition { Width = new GridLength(136) };
         body.ColumnDefinitions.Add(_navigationColumn);
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         body.Children.Add(BuildNavigation());
         Grid.SetColumn(_pageHost, 1);
-        _pageHost.Margin = new Thickness(12, 0, 0, 0);
+        _pageHost.Margin = new Thickness(8, 0, 0, 0);
         body.Children.Add(_pageHost);
         Grid.SetRow(body, 1);
         root.Children.Add(body);
@@ -269,11 +269,11 @@ public sealed class SettingsWindow : Window
         _navigationToggle = new Button
         {
             Content = $"‹ {T("Collapse")}",
-            Height = 32,
+            Height = 28,
             HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = System.Windows.HorizontalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 7),
-            Padding = new Thickness(6, 0, 6, 0),
+            HorizontalContentAlignment = System.Windows.HorizontalAlignment.Left,
+            Margin = new Thickness(0, 0, 4, 5),
+            Padding = new Thickness(8, 0, 6, 0),
             Foreground = _mutedBrush,
             Background = _cardBrush,
             BorderBrush = _lineBrush,
@@ -299,11 +299,11 @@ public sealed class SettingsWindow : Window
             var button = new Button
             {
                 Content = NavigationContent(item.Glyph, T(item.Name)),
-                Height = 38,
+                Height = 30,
                 HorizontalContentAlignment = System.Windows.HorizontalAlignment.Stretch,
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch,
-                Margin = new Thickness(0, 0, 6, 3),
-                Padding = new Thickness(8, 0, 8, 0),
+                Margin = new Thickness(0, 0, 4, 1),
+                Padding = new Thickness(8, 0, 6, 0),
                 Foreground = _mutedBrush,
                 Background = System.Windows.Media.Brushes.Transparent,
                 BorderThickness = new Thickness(0),
@@ -317,9 +317,9 @@ public sealed class SettingsWindow : Window
             _navigation[item.Id] = button;
             nav.Children.Add(button);
         }
-        var divider = new Border { Height = 1, Background = _lineBrush, Margin = new Thickness(0, 10, 10, 10) };
+        var divider = new Border { Height = 1, Background = _lineBrush, Margin = new Thickness(0, 8, 6, 8) };
         nav.Children.Add(divider);
-        var brand = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 0) };
+        var brand = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 0) };
         _navigationBrand = brand;
         brand.Children.Add(new Image { Source = LoadGhostImage(), Width = 19, Height = 19, Stretch = System.Windows.Media.Stretch.Uniform, Margin = new Thickness(0, 0, 6, 0) });
         _navigationBrandLabel = new TextBlock { Text = "GhostEdit · Windows", FontSize = 10.5, Foreground = _mutedBrush, VerticalAlignment = System.Windows.VerticalAlignment.Center };
@@ -334,7 +334,7 @@ public sealed class SettingsWindow : Window
         var animationVersion = ++_navigationAnimationVersion;
         if (_navigationColumn is not null)
         {
-            var target = collapsed ? 64d : 154d;
+            var target = collapsed ? 56d : 136d;
             if (SystemParameters.ClientAreaAnimation)
             {
                 var animation = new GridLengthAnimation
@@ -359,13 +359,16 @@ public sealed class SettingsWindow : Window
                 _navigationColumn.Width = new GridLength(target);
             }
         }
-        _pageHost.Margin = new Thickness(collapsed ? 8 : 12, 0, 0, 0);
+        _pageHost.Margin = new Thickness(collapsed ? 6 : 8, 0, 0, 0);
         if (_navigationToggle is not null)
         {
-            _navigationToggle.Content = collapsed ? T("Expand") : $"‹ {T("Collapse")}";
+            _navigationToggle.Content = collapsed ? "›" : $"‹ {T("Collapse")}";
             _navigationToggle.ToolTip = T(collapsed ? "Expand navigation" : "Collapse navigation");
             System.Windows.Automation.AutomationProperties.SetName(_navigationToggle, T(collapsed ? "Expand navigation" : "Collapse navigation"));
             _navigationToggle.Padding = collapsed ? new Thickness(2, 0, 2, 0) : new Thickness(6, 0, 6, 0);
+            _navigationToggle.HorizontalContentAlignment = collapsed
+                ? System.Windows.HorizontalAlignment.Center
+                : System.Windows.HorizontalAlignment.Left;
         }
         foreach (var pair in _navigation)
         {
@@ -374,12 +377,12 @@ public sealed class SettingsWindow : Window
             pair.Value.HorizontalContentAlignment = collapsed
                 ? System.Windows.HorizontalAlignment.Center
                 : System.Windows.HorizontalAlignment.Stretch;
-            pair.Value.Padding = collapsed ? new Thickness(0) : new Thickness(8, 0, 8, 0);
+            pair.Value.Padding = collapsed ? new Thickness(0) : new Thickness(8, 0, 6, 0);
             pair.Value.ToolTip = collapsed ? T(details.Name) : null;
         }
         if (_navigationBrand is not null)
         {
-            _navigationBrand.Margin = new Thickness(collapsed ? 0 : 6, 0, 0, 0);
+            _navigationBrand.Margin = new Thickness(collapsed ? 0 : 4, 0, 0, 0);
             if (_navigationBrand.Children.OfType<Image>().FirstOrDefault() is { } icon)
                 icon.Margin = new Thickness(0, 0, collapsed ? 0 : 6, 0);
         }
@@ -391,16 +394,17 @@ public sealed class SettingsWindow : Window
 
     private UIElement NavigationContent(string glyph, string title, bool collapsed = false)
     {
-        var row = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = System.Windows.VerticalAlignment.Center };
+        var row = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = System.Windows.VerticalAlignment.Center, HorizontalAlignment = System.Windows.HorizontalAlignment.Left };
         row.Children.Add(new TextBlock
         {
             Text = glyph,
             FontFamily = new System.Windows.Media.FontFamily("Segoe MDL2 Assets"),
-            FontSize = 15,
-            Width = 25,
+            FontSize = 14,
+            Width = 16,
+            Margin = new Thickness(0, 0, 9, 0),
             VerticalAlignment = System.Windows.VerticalAlignment.Center,
         });
-        if (!collapsed) row.Children.Add(new TextBlock { Text = title, VerticalAlignment = System.Windows.VerticalAlignment.Center });
+        if (!collapsed) row.Children.Add(new TextBlock { Text = title, FontSize = 13, VerticalAlignment = System.Windows.VerticalAlignment.Center });
         return row;
     }
 
@@ -501,14 +505,16 @@ public sealed class SettingsWindow : Window
 
     private FrameworkElement StyleCombo(ComboBox combo)
     {
-        combo.Height = 32;
-        combo.Padding = new Thickness(9, 4, 8, 4);
+        combo.Height = 28;
+        combo.Padding = new Thickness(8, 0, 28, 0);
         combo.MinWidth = 160;
         combo.Background = _cardBrush;
         combo.Foreground = _textBrush;
         combo.BorderBrush = _lineBrush;
         combo.BorderThickness = new Thickness(1);
         combo.FontSize = 12.5;
+        combo.FontFamily = FontFamily;
+        combo.VerticalContentAlignment = System.Windows.VerticalAlignment.Center;
         combo.Focusable = true;
         combo.PreviewMouseLeftButtonDown -= OnComboPreviewMouseLeftButtonDown;
         combo.PreviewMouseLeftButtonDown += OnComboPreviewMouseLeftButtonDown;
@@ -544,6 +550,9 @@ public sealed class SettingsWindow : Window
         selected.SetBinding(ContentPresenter.ContentProperty, new System.Windows.Data.Binding("SelectionBoxItem") { RelativeSource = RelativeSource.TemplatedParent });
         selected.SetBinding(ContentPresenter.ContentTemplateProperty, new System.Windows.Data.Binding("SelectionBoxItemTemplate") { RelativeSource = RelativeSource.TemplatedParent });
         selected.SetValue(ContentPresenter.VerticalAlignmentProperty, System.Windows.VerticalAlignment.Center);
+        selected.SetBinding(System.Windows.Documents.TextElement.FontFamilyProperty, new System.Windows.Data.Binding("FontFamily") { RelativeSource = RelativeSource.TemplatedParent });
+        selected.SetBinding(System.Windows.Documents.TextElement.FontSizeProperty, new System.Windows.Data.Binding("FontSize") { RelativeSource = RelativeSource.TemplatedParent });
+        selected.SetBinding(System.Windows.Documents.TextElement.ForegroundProperty, new System.Windows.Data.Binding("Foreground") { RelativeSource = RelativeSource.TemplatedParent });
         selected.SetValue(ContentPresenter.MarginProperty, new Thickness(8, 0, 30, 0));
         contents.AppendChild(selected);
 
@@ -551,19 +560,25 @@ public sealed class SettingsWindow : Window
         editable.SetValue(TextBox.VisibilityProperty, Visibility.Collapsed);
         editable.SetValue(TextBox.BorderThicknessProperty, new Thickness(0));
         editable.SetValue(TextBox.BackgroundProperty, System.Windows.Media.Brushes.Transparent);
-        editable.SetValue(TextBox.PaddingProperty, new Thickness(7, 0, 26, 0));
+        editable.SetValue(TextBox.PaddingProperty, new Thickness(8, 0, 28, 0));
+        editable.SetValue(TextBox.VerticalContentAlignmentProperty, System.Windows.VerticalAlignment.Center);
         editable.SetValue(TextBox.FocusableProperty, true);
         editable.SetValue(TextBox.IsTabStopProperty, false);
+        editable.SetBinding(TextBox.FontFamilyProperty, new System.Windows.Data.Binding("FontFamily") { RelativeSource = RelativeSource.TemplatedParent });
+        editable.SetBinding(TextBox.FontSizeProperty, new System.Windows.Data.Binding("FontSize") { RelativeSource = RelativeSource.TemplatedParent });
+        editable.SetBinding(TextBox.ForegroundProperty, new System.Windows.Data.Binding("Foreground") { RelativeSource = RelativeSource.TemplatedParent });
         editable.SetBinding(TextBox.TextProperty, new System.Windows.Data.Binding("Text") { RelativeSource = RelativeSource.TemplatedParent, Mode = System.Windows.Data.BindingMode.TwoWay, UpdateSourceTrigger = System.Windows.Data.UpdateSourceTrigger.PropertyChanged });
         editable.SetBinding(TextBox.IsReadOnlyProperty, new System.Windows.Data.Binding("IsReadOnly") { RelativeSource = RelativeSource.TemplatedParent });
         contents.AppendChild(editable);
 
         var toggle = new FrameworkElementFactory(typeof(System.Windows.Controls.Primitives.ToggleButton), "DropDownToggle");
         toggle.SetValue(Grid.HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Right);
-        toggle.SetValue(FrameworkElement.WidthProperty, 29d);
-        toggle.SetValue(FrameworkElement.HeightProperty, 28d);
+        toggle.SetValue(FrameworkElement.WidthProperty, 26d);
+        toggle.SetValue(FrameworkElement.HeightProperty, 26d);
+        toggle.SetValue(FrameworkElement.VerticalAlignmentProperty, System.Windows.VerticalAlignment.Center);
+        toggle.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 1, 0));
         toggle.SetValue(Control.FocusableProperty, false);
-        toggle.SetValue(ContentControl.ContentProperty, "⌄");
+        toggle.SetValue(ContentControl.ContentProperty, true);
         toggle.SetValue(Control.ForegroundProperty, _mutedBrush);
         toggle.SetValue(Control.BackgroundProperty, System.Windows.Media.Brushes.Transparent);
         toggle.SetValue(Control.BorderThicknessProperty, new Thickness(0));
@@ -627,13 +642,20 @@ public sealed class SettingsWindow : Window
         var border = new FrameworkElementFactory(typeof(Border), "ToggleChrome");
         border.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
         border.SetValue(Border.BackgroundProperty, System.Windows.Media.Brushes.Transparent);
-        var content = new FrameworkElementFactory(typeof(ContentPresenter), "Arrow");
-        content.SetValue(ContentPresenter.HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Center);
-        content.SetValue(ContentPresenter.VerticalAlignmentProperty, System.Windows.VerticalAlignment.Center);
-        content.SetValue(FrameworkElement.RenderTransformOriginProperty, new System.Windows.Point(0.5, 0.5));
-        content.SetValue(UIElement.RenderTransformProperty, new RotateTransform());
-        content.SetBinding(ContentPresenter.ContentProperty, new System.Windows.Data.Binding("Content") { RelativeSource = RelativeSource.TemplatedParent });
-        border.AppendChild(content);
+        var arrow = new FrameworkElementFactory(typeof(System.Windows.Shapes.Path), "Arrow");
+        arrow.SetValue(System.Windows.Shapes.Path.DataProperty, Geometry.Parse("M 1,1 L 5,5 L 9,1"));
+        arrow.SetValue(System.Windows.Shapes.Path.StrokeProperty, _mutedBrush);
+        arrow.SetValue(System.Windows.Shapes.Path.StrokeThicknessProperty, 1.8d);
+        arrow.SetValue(System.Windows.Shapes.Path.StrokeStartLineCapProperty, PenLineCap.Round);
+        arrow.SetValue(System.Windows.Shapes.Path.StrokeEndLineCapProperty, PenLineCap.Round);
+        arrow.SetValue(System.Windows.Shapes.Path.StrokeLineJoinProperty, PenLineJoin.Round);
+        arrow.SetValue(FrameworkElement.WidthProperty, 10d);
+        arrow.SetValue(FrameworkElement.HeightProperty, 6d);
+        arrow.SetValue(FrameworkElement.HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Center);
+        arrow.SetValue(FrameworkElement.VerticalAlignmentProperty, System.Windows.VerticalAlignment.Center);
+        arrow.SetValue(FrameworkElement.RenderTransformOriginProperty, new System.Windows.Point(0.5, 0.5));
+        arrow.SetValue(UIElement.RenderTransformProperty, new RotateTransform());
+        border.AppendChild(arrow);
         var template = new ControlTemplate(typeof(System.Windows.Controls.Primitives.ToggleButton)) { VisualTree = border };
         var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
         hover.Setters.Add(new Setter(Border.BackgroundProperty, _hoverBrush, "ToggleChrome"));
@@ -665,10 +687,11 @@ public sealed class SettingsWindow : Window
     private Style MagpieComboItemStyle()
     {
         var style = new Style(typeof(ComboBoxItem));
-        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(9, 6, 9, 6)));
+        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(9, 4, 9, 4)));
         style.Setters.Add(new Setter(Control.ForegroundProperty, _textBrush));
         style.Setters.Add(new Setter(Control.BackgroundProperty, System.Windows.Media.Brushes.Transparent));
         style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, System.Windows.HorizontalAlignment.Stretch));
+        style.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, System.Windows.VerticalAlignment.Center));
         style.Setters.Add(new Setter(Control.TemplateProperty, MagpieComboItemTemplate()));
         return style;
     }
@@ -681,7 +704,8 @@ public sealed class SettingsWindow : Window
         var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
         presenter.SetBinding(ContentPresenter.ContentProperty, new System.Windows.Data.Binding("Content") { RelativeSource = RelativeSource.TemplatedParent });
         presenter.SetBinding(ContentPresenter.ContentTemplateProperty, new System.Windows.Data.Binding("ContentTemplate") { RelativeSource = RelativeSource.TemplatedParent });
-        presenter.SetBinding(ContentPresenter.MarginProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = RelativeSource.TemplatedParent });
+        presenter.SetValue(ContentPresenter.VerticalAlignmentProperty, System.Windows.VerticalAlignment.Center);
+        border.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = RelativeSource.TemplatedParent });
         border.AppendChild(presenter);
         var template = new ControlTemplate(typeof(ComboBoxItem)) { VisualTree = border };
         var hover = new Trigger { Property = ComboBoxItem.IsHighlightedProperty, Value = true };
@@ -1239,8 +1263,8 @@ public sealed class SettingsWindow : Window
         border.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = RelativeSource.TemplatedParent });
         border.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = RelativeSource.TemplatedParent });
         var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
-        presenter.SetValue(ContentPresenter.HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Center);
-        presenter.SetValue(ContentPresenter.VerticalAlignmentProperty, System.Windows.VerticalAlignment.Center);
+        presenter.SetBinding(FrameworkElement.HorizontalAlignmentProperty, new System.Windows.Data.Binding("HorizontalContentAlignment") { RelativeSource = RelativeSource.TemplatedParent });
+        presenter.SetBinding(FrameworkElement.VerticalAlignmentProperty, new System.Windows.Data.Binding("VerticalContentAlignment") { RelativeSource = RelativeSource.TemplatedParent });
         presenter.SetBinding(ContentPresenter.MarginProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = RelativeSource.TemplatedParent });
         border.AppendChild(presenter);
         var template = new ControlTemplate(typeof(Button)) { VisualTree = border };
@@ -1539,6 +1563,15 @@ public sealed class SettingsWindow : Window
         image.EndInit();
         image.Freeze();
         return image;
+    }
+
+    private static System.Windows.Media.FontFamily WindowsUiFontFamily()
+    {
+        var installed = System.Windows.Media.Fonts.SystemFontFamilies
+            .ToDictionary(family => family.Source, StringComparer.OrdinalIgnoreCase);
+        foreach (var preferred in new[] { "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei" })
+            if (installed.TryGetValue(preferred, out var family)) return family;
+        return new System.Windows.Media.FontFamily("Segoe UI");
     }
 
     private FrameworkElement ProviderIdentity(string providerId, string label)

@@ -8,7 +8,9 @@ M1–M4 and optimization stages O1–O3 passed z-master's code and Windows previ
 
 The final Release solution build passed with 0 warnings and 0 errors; 67 offline tests passed. A single fixed synthetic sentence was corrected successfully through the production EasyDict adapter using the local Codex CLI with `gpt-6-luna`. The Settings and corrected-floater screenshots and their provenance record are in [docs/evidence](docs/evidence). The result was loaded into the isolated preview for the screenshot; no real selection or user configuration was used.
 
-The current portable x64 package is `.artifacts\GhostEdit-win-x64.zip` (80,277,702 bytes, SHA-256 `6A2CFEE46FD4F804165D839D2AC733A8CA313FC66A049D9EE31386EBEF0EE710`). It contains no user settings, credentials, preview app, test projects, or PDB files. Package contents and remaining user checks are recorded in [docs/DELIVERY.md](docs/DELIVERY.md).
+After that review, the Settings sidebar and ComboBox styling were tightened against Magpie's Windows reference. z-master verified the 136→56→136 DIP sidebar transition, left alignment, Chinese controls, AI service icon menu, and editable `gpt-6-luna` model field. The [side-by-side reference](docs/evidence/o4-magpie-ghostedit-settings-compare.png) and [interactive review screenshot](docs/evidence/o4-review-settings-codex-gpt-6-luna.png) document this pass.
+
+The current portable x64 package is `.artifacts\GhostEdit-win-x64.zip` (80,277,613 bytes, SHA-256 `DD8387B23E8A11B3D2E73E1D22C79B7060BB4A38C5C81F005B514B6FA42504A6`). It contains no user settings, credentials, preview app, test projects, or PDB files. Package contents and remaining user checks are recorded in [docs/DELIVERY.md](docs/DELIVERY.md).
 
 ## Requirements
 

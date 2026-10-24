@@ -71,3 +71,17 @@
 - 最终包reviewer独立核：`.artifacts/GhostEdit-win-x64.zip`，80,277,702字节，SHA256 `6A2CFEE46FD4F804165D839D2AC733A8CA313FC66A049D9EE31386EBEF0EE710`。630项、vendor源111项、PDB0；禁用命名（preview/tests/settings/secret/cert）0，两份GPL/MIT许可证齐。
 - zip App DLL和publish一致：`112472E1D3DDFD642D5FA22617C66E51D0B23B18C9A262A3E4F0EC8793E66038`。未因文档更新重建已审包。
 - O1/O2/O3本轮审查完成；仍保留真实非激活Copy、滚轮位移、全DPI/多屏/Mac运行对照和用户最终体验的实际限制，不把隔离截图记成这些项目通过。最终交用户体验，不公开发布。
+
+## 用户追加视觉对齐（1aaed5fd）
+
+用户明确要求sidebar左对齐、更窄更紧凑；dropdown文字上下居中、箭头不违和，字体对齐Magpie。task13恢复in_progress，task12由实现者恢复。
+
+- reviewer发现RoundedButtonTemplate的ContentPresenter水平Center硬编码，导航按钮自身HorizontalContentAlignment无法落实。bf09661b已交实现者修模板对齐。
+- Magpie app.css Windows font栈 Segoe UI Variable Text / Segoe UI / Microsoft YaHei UI，默认13px/1.4。侧栏行30px、padding0 8、gap9、justifyflexstart；field25px/12.5px、align-items:center。app.js arrow用svg(CHEV,10,1.8)，非文本字符。
+- 本轮要求按实际对齐/宽度/字体/几何箭头做视觉复核并提供与Magpie的参考对照；功能测试通过不能替代这些验收。已审包先保持，修复通过后再重打。
+
+### 本轮样式复核结果（2026-10-25）
+- 通过源代码与Magpie原尺寸对照图检查；Release隔离预览实际检查中文常规下拉、服务图标菜单、gpt-6-luna可编辑模型。选中值和菜单项文字垂直居中，几何chevron大小/位置正常。
+- 实际收起再展开，侧栏136/56 DIP与布局同步，五项左对齐，30 DIP行高；点击AI服务页仍正常。
+- 证据：docs/evidence/o4-magpie-ghostedit-settings-compare.png、docs/evidence/o4-review-settings-codex-gpt-6-luna.png。仅临时配置，不请求AI、不修改用户配置；预览已退出并核实无残留进程。
+- 本轮样式审查通过；需重打包和核对后交用户确认。未声称Magpie逐像素相同、全DPI或真实热键焦点路径均通过。中文界面包含英文品牌/模型的混排已检查；未重跑英文整页。

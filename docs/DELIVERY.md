@@ -5,13 +5,13 @@ Updated 2026-10-25. This records the reviewed local test build; it is not a publ
 ## Reviewed package
 
 - File: `.artifacts/GhostEdit-win-x64.zip`
-- Size: 80,277,702 bytes
-- SHA-256: `6A2CFEE46FD4F804165D839D2AC733A8CA313FC66A049D9EE31386EBEF0EE710`
-- Contents: 630 entries, including 111 vendored EasyDict source files; no PDB, user settings, credentials, UI preview, or test projects.
+- Size: 80,277,613 bytes
+- SHA-256: `DD8387B23E8A11B3D2E73E1D22C79B7060BB4A38C5C81F005B514B6FA42504A6`
+- Contents: 630 entries, including 110 vendored EasyDict source files; no PDB, user settings, credentials, UI preview, or test projects.
 - License texts: EasyDict GPL-3.0 and Magpie MIT are included with `THIRD_PARTY_NOTICES.md`.
-- `GhostEdit.App.dll` matches the publish output (SHA-256 `112472E1D3DDFD642D5FA22617C66E51D0B23B18C9A262A3E4F0EC8793E66038`).
+- `GhostEdit.App.dll` matches the publish output (SHA-256 `74E95620BC123AE57BBECEBD692837A08C826A4FFB755F3974F234D826EEEA59`).
 
-The archive is the exact package reviewed by z-master. Documentation updates after package verification did not rebuild or replace it.
+The archive is the package rebuilt after z-master's final visual review. Its contents and hashes were independently checked.
 
 ## Build and verification
 
@@ -29,6 +29,8 @@ The selected test input was `I has recieve the report yesterday, and it don't in
 - Corrected floater screenshot: [final-correction-gpt-6-luna.png](evidence/final-correction-gpt-6-luna.png)
 
 The floater screenshot replays the verified result in an isolated preview. It does not represent a second model request or a real global-hotkey capture.
+
+The follow-up Settings alignment review is documented in [o4-magpie-ghostedit-settings-compare.png](evidence/o4-magpie-ghostedit-settings-compare.png) and [o4-review-settings-codex-gpt-6-luna.png](evidence/o4-review-settings-codex-gpt-6-luna.png). The reviewer checked actual sidebar expansion/collapse, dropdown selected text, provider icon menu, and editable Codex model field. The screenshot's Settings window is a read-only preview.
 
 ## User acceptance limits
 
