@@ -1,5 +1,6 @@
 using GhostEdit.Core.Text;
 using GhostEdit.App.Platform;
+using GhostEdit.App.Localization;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using System.Runtime.InteropServices;
@@ -43,6 +44,7 @@ public sealed class CorrectionFloater : Window
     private string? _correctedText;
     private SelectedText? _selection;
     private readonly double _backgroundOpacity;
+    private readonly string _interfaceLanguage;
     private IntPtr _mouseHook;
     private bool _isLoading;
     private bool _dismissed;
@@ -51,9 +53,10 @@ public sealed class CorrectionFloater : Window
     private long _loadingStartedAt;
     private TranslateTransform? _loadingBob;
 
-    public CorrectionFloater(double backgroundOpacity = 0.42)
+    public CorrectionFloater(double backgroundOpacity = 0.10, string interfaceLanguage = AppText.SystemLanguage)
     {
-        _backgroundOpacity = double.IsFinite(backgroundOpacity) ? Math.Clamp(backgroundOpacity, 0.15, 1.0) : 0.42;
+        _backgroundOpacity = double.IsFinite(backgroundOpacity) ? Math.Clamp(backgroundOpacity, 0.10, 1.0) : 0.10;
+        _interfaceLanguage = interfaceLanguage;
         Title = "GhostEdit Correction";
         System.Windows.Automation.AutomationProperties.SetName(this, "GhostEdit Correction");
         Width = 40;
@@ -71,7 +74,7 @@ public sealed class CorrectionFloater : Window
         var loadingGhost = new Image { Source = ghostImage, Width = 24, Height = 24, Stretch = System.Windows.Media.Stretch.Uniform };
         _loadingOverlay = new Border
         {
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(236, 250, 248, 242)),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb((byte)Math.Round(_backgroundOpacity * 255), 250, 248, 242)),
             BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(96, 255, 255, 255)),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(9),
@@ -81,9 +84,9 @@ public sealed class CorrectionFloater : Window
         };
         _fallbackText = new TextBlock
         {
-            Text = "GhostEdit could not load this floater.",
+            Text = AppText.Get("GhostEdit could not load this floater.", _interfaceLanguage),
             Foreground = System.Windows.Media.Brushes.DarkRed,
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(235, 250, 248, 242)),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb((byte)Math.Round(_backgroundOpacity * 255), 250, 248, 242)),
             Padding = new Thickness(12),
             VerticalAlignment = VerticalAlignment.Center,
             Visibility = Visibility.Collapsed,
@@ -184,7 +187,7 @@ public sealed class CorrectionFloater : Window
         }
         catch
         {
-            ShowError("Could not copy. Try again.");
+            ShowError(AppText.Get("Could not copy. Try again.", _interfaceLanguage));
         }
     }
 
@@ -253,6 +256,8 @@ public sealed class CorrectionFloater : Window
     {
         BackgroundOpacity = _backgroundOpacity,
         ReduceMotion = !SystemParameters.ClientAreaAnimation,
+        CopyLabel = AppText.Get("Copy corrected text", _interfaceLanguage),
+        CopiedLabel = AppText.Get("Copied", _interfaceLanguage),
     };
 
     private async Task ApplyCurrentStateAsync()
@@ -311,10 +316,10 @@ public sealed class CorrectionFloater : Window
         var scale = GetMonitorScale(monitor);
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
         if (!GetMonitorInfo(monitor, ref info)) info.Work = new NativeRect(0, 0, 1920, 1080);
-        var maxWidth = Math.Max(180, Math.Min(520, (info.Work.Right - info.Work.Left) / scale - 32));
+        var maxWidth = Math.Max(180, Math.Min(600, (info.Work.Right - info.Work.Left) / scale - 32));
         var maxHeight = Math.Max(80, (info.Work.Bottom - info.Work.Top) / scale - 32);
         const double ghost = 18, gap = 6, button = 24, horizontalPadding = 18, textButtonGap = 4;
-        var maxTextWidth = Math.Max(48, Math.Min(320, maxWidth - ghost - gap - button - horizontalPadding - textButtonGap));
+        var maxTextWidth = Math.Max(48, Math.Min(420, maxWidth - ghost - gap - button - horizontalPadding - textButtonGap));
         var text = string.Concat(diff.Select(segment => segment.Text));
         var formatted = Measure(text, maxTextWidth, 16, FontWeights.Normal);
         var textWidth = Math.Min(maxTextWidth, Math.Max(24, Math.Ceiling(formatted.WidthIncludingTrailingWhitespace)));
@@ -422,23 +427,24 @@ public sealed class CorrectionFloater : Window
         _webView.Dispose();
     }
 
-    private sealed record FloaterState(string Mode, string Message, IReadOnlyList<DiffSegment> Diff, double BackgroundOpacity = 0.42, bool ReduceMotion = false);
+    private sealed record FloaterState(string Mode, string Message, IReadOnlyList<DiffSegment> Diff, double BackgroundOpacity = 0.10, bool ReduceMotion = false,
+        string CopyLabel = "Copy corrected text", string CopiedLabel = "Copied");
 
     private const string Html = """
         <!doctype html><html><head><meta charset="utf-8"><style>
         html,body{margin:0;width:100%;height:100%;background:transparent;font:15px 'Segoe UI',sans-serif;color:#171717;overflow:hidden}
-        :root{--ghost-neutral:#383b44;--ghost-cutout:#faf8f2}body{display:grid;place-items:center}.card{box-sizing:border-box;width:100%;height:100%;min-height:28px;max-height:100%;padding:5px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.35);background:rgba(250,248,242,var(--card-alpha,.42));box-shadow:0 3px 12px rgba(0,0,0,.18);display:flex;align-items:center;gap:6px;opacity:1;transform:translateY(0) scale(1);animation:arrive .22s cubic-bezier(.2,.8,.2,1) both}
-        .ghost{width:18px;height:18px;flex:none}.message{font-size:14px;line-height:1.45}.diff{flex:1;min-width:0;min-height:0;max-height:100%;overflow:auto;line-height:1.45;font-size:16px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:none}.equal{color:#202124}.deletion{color:#c62828;text-decoration:line-through}.insertion{color:#188038}.copy{box-sizing:border-box;width:24px;height:24px;padding:2px;border:0;border-radius:6px;background:transparent;color:#62666c;cursor:pointer;display:grid;place-items:center;flex:none}.copy[hidden]{display:none}.copy svg{display:block;width:18px;height:18px}.copy:hover{background:rgba(0,0,0,.07)}
+        :root{--ghost-neutral:#383b44;--ghost-cutout:#faf8f2}body{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);place-items:center}.card{box-sizing:border-box;width:100%;min-width:0;max-width:100%;height:100%;min-height:28px;max-height:100%;padding:5px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.35);background:rgba(250,248,242,var(--card-alpha,.10));box-shadow:0 3px 12px rgba(0,0,0,.18);display:flex;align-items:center;gap:6px;opacity:1;transform:translateY(0) scale(1);animation:arrive .22s cubic-bezier(.2,.8,.2,1) both}
+        .ghost{width:18px;height:18px;flex:none}.message{font-size:14px;line-height:1.45}.diff{box-sizing:border-box;width:0;flex:1 1 0;min-width:0;max-width:100%;min-height:0;max-height:100%;overflow-x:auto;overflow-y:auto;line-height:1.45;font-size:16px;white-space:pre-wrap;overflow-wrap:normal;word-break:normal;hyphens:none;user-select:none}.equal{color:#202124}.deletion{color:#c62828;text-decoration:line-through}.insertion{color:#188038}.copy{box-sizing:border-box;width:24px;height:24px;padding:2px;border:0;border-radius:6px;background:transparent;color:#62666c;cursor:pointer;display:grid;place-items:center;flex:none;transition:background-color .13s,transform .13s,color .13s}.copy[hidden]{display:none}.copy svg{display:block;width:18px;height:18px}.copy:hover{background:rgba(0,0,0,.07)}.copy:active{background:rgba(0,0,0,.12);transform:scale(.93)}
         .card.loading{padding:3px}.card.loading .ghost{width:20px;height:20px;animation:bob .7s ease-in-out infinite alternate}@keyframes bob{to{transform:translateY(-5px)}}.card.unchanged{padding:3px 4px;gap:2px}.card.failed{padding:5px 7px 5px 8px;gap:6px}.card.failed .ghost{width:16px;height:16px}.card.failed .message{color:#c62828;font-size:13px;font-weight:500;max-width:210px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}.copy[hidden],#message:empty,#diff:empty,#check[hidden]{display:none}.card.unchanged .check{display:block}.check{width:13px;height:13px;color:#188038;flex:none}.card.edited{border-radius:7px}.card.loading,.card.unchanged,.card.failed{box-shadow:0 3px 12px rgba(0,0,0,.12)}
         @keyframes arrive{from{opacity:0;transform:translateY(4px) scale(.96)}to{opacity:1;transform:none}}.card.leaving{opacity:0;transform:translateY(-3px) scale(.98);transition:opacity .14s cubic-bezier(.2,.8,.2,1),transform .14s cubic-bezier(.2,.8,.2,1)}body.reduce-motion *,body.reduce-motion *::before,body.reduce-motion *::after{animation:none!important;transition:none!important}
-        @media(prefers-color-scheme:dark){:root{--ghost-neutral:#f0f1f5;--ghost-cutout:#24262d}body{color:#f3f4f8}.card{background:rgba(37,38,43,var(--card-alpha,.42));border-color:rgba(255,255,255,.16)}.equal{color:#f1f2f5}.message{color:#f1f2f5}}
+        @media(prefers-color-scheme:dark){:root{--ghost-neutral:#f0f1f5;--ghost-cutout:#24262d}body{color:#f3f4f8}.card{background:rgba(37,38,43,var(--card-alpha,.10));border-color:rgba(255,255,255,.16)}.equal{color:#f1f2f5}.message{color:#f1f2f5}}
         </style></head><body><main id="card" class="card"><span id="ghost" class="ghost"></span><svg id="check" class="check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="m3 8.3 3.1 3.1L13 4.7"/></svg><div id="message" class="message"></div><div id="diff" class="diff"></div><button id="copy" class="copy" aria-label="Copy corrected text" title="Copy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.4" y="2.3" width="8.1" height="10.7" rx="1.2"/><path d="M10.5 5.1H3.8a1.4 1.4 0 0 0-1.4 1.4v6.8a1.4 1.4 0 0 0 1.4 1.4h5.5a1.4 1.4 0 0 0 1.4-1.4V7.8"/></svg></button></main>
         <script>
-        const state=__STATE_JSON__;const card=document.getElementById('card');const message=document.getElementById('message');const diff=document.getElementById('diff');const copy=document.getElementById('copy');const check=document.getElementById('check');
+        let state=__STATE_JSON__;const card=document.getElementById('card');const message=document.getElementById('message');const diff=document.getElementById('diff');const copy=document.getElementById('copy');const check=document.getElementById('check');
         const ghost=(mode)=>{const fill=mode==='edited'?'#5677e8':mode==='failed'?'#d94b4b':'var(--ghost-neutral)';const hole='var(--ghost-cutout)';const glasses=mode==='loading'?'<g fill="none" stroke="'+hole+'" stroke-width="5"><circle cx="34" cy="40" r="12.5"/><circle cx="66" cy="40" r="12.5"/><path d="M46.5 40h7"/></g>':'';const mouth=mode==='failed'?'<path d="M40 66 C46 54 54 54 60 66"/>':mode==='loading'?'<ellipse cx="50" cy="60.5" rx="4.5" ry="3.5" fill="'+hole+'" stroke="none"/>':'<path d="M40 56 C46 70 54 70 60 56"/>';const pencil=mode==='edited'?'<g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M93 68 L74 90" stroke="#202124" stroke-width="9"/><path d="M93 68 L99 66" stroke="#f1a33c" stroke-width="7.5"/></g>':'';const eye=mode==='failed'?12:9;const eyeHeight=mode==='failed'?16:14;const drawingSize=mode==='loading'?20:mode==='failed'?14:16;const shineRadius=Math.max(0.8,(drawingSize*(mode==='failed'?0.12:0.09)*0.32))*100/drawingSize/2;const shineY=40-eyeHeight*0.12-shineRadius;const shineLeftX=34-eye*0.05+shineRadius;const shineRightX=66-eye*0.05+shineRadius;return `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 6 C78 6 90 18 90 40 L90 70 C90 86 84 94 74 94 C66 94 64 76 62 76 C58 76 56 94 50 94 C44 94 42 76 38 76 C34 76 32 94 26 94 C16 94 10 86 10 70 L10 40 C10 18 22 6 50 6Z" fill="${fill}"/><ellipse cx="34" cy="40" rx="${eye}" ry="${eyeHeight}" fill="${hole}"/><ellipse cx="66" cy="40" rx="${eye}" ry="${eyeHeight}" fill="${hole}"/><circle cx="${shineLeftX}" cy="${shineY}" r="${shineRadius}" fill="${fill}"/><circle cx="${shineRightX}" cy="${shineY}" r="${shineRadius}" fill="${fill}"/>${glasses}<g fill="none" stroke="${hole}" stroke-width="7" stroke-linecap="round">${mouth}</g>${pencil}</svg>`};
-        window.ghostEditSetState=(next)=>{document.body.className=next.reduceMotion?'reduce-motion':'';card.className='card '+next.mode;card.style.setProperty('--card-alpha',String(next.backgroundOpacity));document.getElementById('ghost').innerHTML=ghost(next.mode);message.textContent=next.message||'';copy.hidden=next.mode!=='edited';copy.style.color='';copy.title='Copy';copy.setAttribute('aria-label','Copy corrected text');copy.innerHTML='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.4" y="2.3" width="8.1" height="10.7" rx="1.2"/><path d="M10.5 5.1H3.8a1.4 1.4 0 0 0-1.4 1.4v6.8a1.4 1.4 0 0 0 1.4 1.4h5.5a1.4 1.4 0 0 0 1.4-1.4V7.8"/></svg>';check.hidden=next.mode!=='unchanged';diff.replaceChildren();for(const item of next.diff||[]){const span=document.createElement('span');span.className=item.kind===1?'insertion':item.kind===2?'deletion':'equal';span.textContent=item.text;diff.appendChild(span)}};
+        window.ghostEditSetState=(next)=>{state=next;document.body.className=next.reduceMotion?'reduce-motion':'';card.className='card '+next.mode;card.style.setProperty('--card-alpha',String(next.backgroundOpacity));document.getElementById('ghost').innerHTML=ghost(next.mode);message.textContent=next.message||'';copy.hidden=next.mode!=='edited';copy.style.color='';copy.title=next.copyLabel||'Copy';copy.setAttribute('aria-label',next.copyLabel||'Copy corrected text');copy.innerHTML='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.4" y="2.3" width="8.1" height="10.7" rx="1.2"/><path d="M10.5 5.1H3.8a1.4 1.4 0 0 0-1.4 1.4v6.8a1.4 1.4 0 0 0 1.4 1.4h5.5a1.4 1.4 0 0 0 1.4-1.4V7.8"/></svg>';check.hidden=next.mode!=='unchanged';diff.replaceChildren();for(const item of next.diff||[]){const span=document.createElement('span');span.className=item.kind===1?'insertion':item.kind===2?'deletion':'equal';span.textContent=item.text;diff.appendChild(span)}};
         window.ghostEditSetState(state);
-        window.ghostEditCopied=()=>{copy.style.color='#188038';copy.title='Copied';copy.setAttribute('aria-label','Copied');copy.innerHTML='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 8.3 3.1 3.1L13 4.7"/></svg>'};window.ghostEditDismiss=()=>card.classList.add('leaving');
+        window.ghostEditCopied=()=>{copy.style.color='#188038';copy.title=state.copiedLabel||'Copied';copy.setAttribute('aria-label',state.copiedLabel||'Copied');copy.innerHTML='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 8.3 3.1 3.1L13 4.7"/></svg>'};window.ghostEditDismiss=()=>card.classList.add('leaving');
         copy.addEventListener('click',()=>chrome.webview.postMessage('copy'));
         </script></body></html>
         """;

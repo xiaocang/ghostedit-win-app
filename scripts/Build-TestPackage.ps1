@@ -17,7 +17,7 @@ if ($LASTEXITCODE -ne 0) { throw "Locked restore failed with exit code $LASTEXIT
 
 dotnet publish (Join-Path $repoRoot 'src\GhostEdit.App\GhostEdit.App.csproj') `
     --configuration Release --runtime win-x64 --self-contained true --no-restore `
-    --output $publishDir -p:PublishReadyToRun=false
+    --output $publishDir -p:PublishReadyToRun=false -p:DebugType=None -p:DebugSymbols=false
 if ($LASTEXITCODE -ne 0) { throw "Publish failed with exit code $LASTEXITCODE" }
 
 Copy-Item -LiteralPath (Join-Path $repoRoot 'THIRD_PARTY_NOTICES.md') -Destination $publishDir -Force

@@ -1,0 +1,9 @@
+{
+  "source": "GhostEdit.Core EasyDictProviderFactory \u002B CorrectionWorkflow; local Codex CLI; real model response",
+  "model": "gpt-6-luna",
+  "targetLanguage": "en",
+  "syntheticInput": "I has recieve the report yesterday, and it don\u0027t include the final number.",
+  "correctedOutput": "I received the report yesterday, and it doesn\u0027t include the final number.",
+  "unchanged": false,
+  "createdUtc": "2026-10-24T22:53:32.1326104+00:00"
+}

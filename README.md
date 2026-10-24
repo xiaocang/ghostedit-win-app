@@ -4,11 +4,11 @@ GhostEdit Windows is a tray application for correcting explicitly selected text.
 
 ## Current candidate status
 
-M1 passed code review and user manual validation. M2 passed z-master's Windows preview review for all five settings pages, the four floater states, opacity control, long-text work-area containment, and actual settings-page scrolling. Actual Copy pointer behavior, click-time foreground behavior, and Mac runtime visual parity remain unverified; see [docs/M2_VISUAL_QA.md](docs/M2_VISUAL_QA.md).
+M1–M4 and optimization stages O1–O3 passed z-master's code and Windows preview reviews. The optimization adds wider word-safe result layout, 10% default floater background opacity, a compact collapsible Settings sidebar, direct selection from the supported AI service list, animated controls, and persistent System / 简体中文 / English interface language. UI language remains independent from correction target language. See [docs/OPTIMIZATION_PLAN.md](docs/OPTIMIZATION_PLAN.md) and [docs/OPTIMIZATION_REVIEW.md](docs/OPTIMIZATION_REVIEW.md) for acceptance evidence and limits.
 
-M3 adds independent AI service profiles for the EasyDict correction providers, per-service DPAPI key storage, prompt overrides across HTTP/Gemini/CLI adapters, model suggestions/catalog refresh, and an explicit connection test. The offline suite covers provider routes and simulated CLI processes. Service details and evidence are in [docs/M3_SERVICE_MATRIX.md](docs/M3_SERVICE_MATRIX.md). No online provider account was used for verification.
+The final Release solution build passed with 0 warnings and 0 errors; 67 offline tests passed. A single fixed synthetic sentence was corrected successfully through the production EasyDict adapter using the local Codex CLI with `gpt-6-luna`. The Settings and corrected-floater screenshots and their provenance record are in [docs/evidence](docs/evidence). The result was loaded into the isolated preview for the screenshot; no real selection or user configuration was used.
 
-M4 passed z-master's code and offline review: settings recovery, second-instance prevention, WebView2 startup checks, and bounded asynchronous cleanup for active correction and Settings service operations are implemented. Release build and 54/54 offline tests passed. The self-contained x64 test package is ready for final user acceptance; see [docs/M4_STABILITY.md](docs/M4_STABILITY.md) for its SHA256 and the manual checks that remain unverified.
+The current portable x64 package is `.artifacts\GhostEdit-win-x64.zip` (80,277,702 bytes, SHA-256 `6A2CFEE46FD4F804165D839D2AC733A8CA313FC66A049D9EE31386EBEF0EE710`). It contains no user settings, credentials, preview app, test projects, or PDB files. Package contents and remaining user checks are recorded in [docs/DELIVERY.md](docs/DELIVERY.md).
 
 ## Requirements
 
@@ -32,7 +32,7 @@ Start the tray application:
 Start-Process .\.artifacts\bin\GhostEdit.App\debug\GhostEdit.App.exe
 ```
 
-Right-click the GhostEdit tray icon to open Settings or exit. The default shortcut is **Ctrl+Shift+G**. In **AI service**, select a provider type and add one or more independent profiles. Configure the default profile and any key required by that service. OpenAI-compatible gateways may accept an optional key regardless of hostname. Saved keys are protected using Windows DPAPI for the current Windows user at `%APPDATA%\GhostEdit\settings.json`; the app never displays a saved key again. **Test connection** sends a short synthetic correction request only when clicked. Model catalog refresh is also explicit; it does not install or download model weights.
+Right-click the GhostEdit tray icon to open Settings or exit. The default shortcut is **Ctrl+Shift+G**. In **AI service**, choose a supported service, configure a profile, and mark the profile used by the shortcut as the default. OpenAI-compatible gateways may accept an optional key regardless of hostname. Saved keys are protected using Windows DPAPI for the current Windows user at `%APPDATA%\GhostEdit\settings.json`; the app never displays a saved key again. **Test connection** sends a short synthetic correction request only when clicked. Model catalog refresh is also explicit; it does not install or download model weights.
 
 To run offline core tests:
 
@@ -46,7 +46,7 @@ Build a portable x64 test package (application and runtime files, third-party no
 .\scripts\Build-TestPackage.ps1
 ```
 
-The output is `.artifacts\GhostEdit-win-x64.zip`. The z-master reviewed test package is 80,382,148 bytes with SHA256 `2DCFA46C2A19B7A359E9C89EC49BFCAA72B90FF5E8505DD96148A4EA51D05F63`. Extract it to any writable folder and run `GhostEdit.App.exe`. Microsoft Edge WebView2 Evergreen Runtime must be installed. Settings are stored under `%APPDATA%\GhostEdit`; the package contains no user configuration or API keys. See `PACKAGE_README.md` inside the archive.
+The output is `.artifacts\GhostEdit-win-x64.zip`. The reviewed package is 80,277,702 bytes with SHA-256 `6A2CFEE46FD4F804165D839D2AC733A8CA313FC66A049D9EE31386EBEF0EE710`. Extract it to any writable folder and run `GhostEdit.App.exe`. Microsoft Edge WebView2 Evergreen Runtime must be installed. Settings are stored under `%APPDATA%\GhostEdit`; the package contains no user configuration or API keys. See [docs/DELIVERY.md](docs/DELIVERY.md) for the verified package contents and manual acceptance limits.
 
 ### Developer UI preview
 

@@ -94,6 +94,31 @@ public sealed class EasyDictProviderFactoryTests
         Assert.Contains("Hello original.", handler.RequestBody, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("auto", "Keep the input language. Do not translate.")]
+    [InlineData("fr", "Translate the text into French while correcting it. If the text is already in French, correct it without translating.")]
+    [InlineData("en", "Translate the text into English while correcting it. If the text is already in English, correct it without translating.")]
+    public async Task HttpProviderSendsTheSelectedCorrectionLanguageContract(string targetLanguage, string expected)
+    {
+        const string response = "data: {\"choices\":[{\"delta\":{\"content\":\"Corrected output\"}}]}\n\ndata: [DONE]\n\n";
+        var handler = new CaptureHandler(HttpStatusCode.OK, response);
+        using var http = new HttpClient(handler);
+        var profile = new AiServiceProfile
+        {
+            Id = "p", Provider = "deepseek", Endpoint = "https://api.deepseek.com/v1/chat/completions", Model = "deepseek-chat"
+        };
+        var provider = EasyDictProviderFactory.Create(http, profile, "key",
+            new CorrectionPromptOptions(targetLanguage), TimeSpan.FromSeconds(5));
+
+        Assert.Equal("Corrected output", await provider.CorrectAsync("Source text", CancellationToken.None));
+        using var body = JsonDocument.Parse(handler.RequestBody!);
+        var systemPrompt = body.RootElement.GetProperty("messages").EnumerateArray()
+            .Single(message => message.GetProperty("role").GetString() == "system")
+            .GetProperty("content").GetString();
+        Assert.Contains(expected, systemPrompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("never translate", systemPrompt, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task CancellationFlowsThroughProviderToTransport()
     {
@@ -194,7 +219,7 @@ public sealed class EasyDictProviderFactoryTests
             Id = "cli", Provider = providerId, Name = providerId, Model = "test-model", ExecutablePath = cliPath
         };
         var provider = EasyDictProviderFactory.Create(http, profile, "",
-            new CorrectionPromptOptions(CustomPrompt: "SYSTEM_MARKER"), TimeSpan.FromSeconds(5));
+            new CorrectionPromptOptions("fr", CustomPrompt: "SYSTEM_MARKER"), TimeSpan.FromSeconds(5));
 
         var result = await provider.CorrectAsync("你好 👋 café", CancellationToken.None);
 
@@ -202,6 +227,10 @@ public sealed class EasyDictProviderFactoryTests
         var cliDirectory = Path.GetDirectoryName(cliPath)!;
         var stdin = JsonSerializer.Deserialize<string>(await File.ReadAllTextAsync(Path.Combine(cliDirectory, "fake.stdin.json")));
         Assert.Contains("你好 👋 café", stdin, StringComparison.Ordinal);
+        var systemPrompt = await File.ReadAllTextAsync(Path.Combine(cliDirectory, "fake.system.txt"));
+        Assert.Contains("Translate the text into French", systemPrompt, StringComparison.Ordinal);
+        Assert.Contains("If the text is already in French, correct it without translating", systemPrompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("never translate", systemPrompt, StringComparison.OrdinalIgnoreCase);
         Assert.True(File.Exists(Path.Combine(cliDirectory, "fake.pid")));
     }
 

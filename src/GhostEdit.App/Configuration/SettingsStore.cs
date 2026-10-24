@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.IO;
 using GhostEdit.Core.Configuration;
+using GhostEdit.App.Localization;
 
 namespace GhostEdit.App.Configuration;
 
@@ -14,11 +15,12 @@ public sealed record UserSettings
     public uint HotkeyModifiers { get; init; } = HotkeyDefaults.ModControl | HotkeyDefaults.ModShift;
     public uint HotkeyVirtualKey { get; init; } = 0x47;
     public string TargetLanguage { get; init; } = "auto";
+    public string InterfaceLanguage { get; init; } = AppText.SystemLanguage;
     public string TonePreset { get; init; } = "default";
     public bool LaunchAtStartup { get; init; }
     public bool PlaySoundOnSuccess { get; init; } = true;
     public bool NotifyOnSuccess { get; init; }
-    public double FloaterOpacity { get; init; } = 0.42;
+    public double FloaterOpacity { get; init; } = 0.10;
     public int RequestTimeoutSeconds { get; init; } = 30;
     public string CustomPrompt { get; init; } = "";
     public bool DiagnosticLogging { get; init; }
@@ -87,6 +89,7 @@ public sealed class SettingsStore
         var defaultId = services.Any(s => s.Id == requestedDefaultId) ? requestedDefaultId : services.FirstOrDefault()?.Id ?? "";
         var language = settings.TargetLanguage ?? "auto";
         var tone = settings.TonePreset ?? "default";
+        var interfaceLanguage = settings.InterfaceLanguage ?? AppText.SystemLanguage;
         return settings with
         {
         Endpoint = string.IsNullOrWhiteSpace(settings.Endpoint) ? AiServiceCatalog.Get("custom-openai").DefaultEndpoint : settings.Endpoint,
@@ -94,7 +97,8 @@ public sealed class SettingsStore
         ProtectedApiKey = settings.ProtectedApiKey ?? "",
         TargetLanguage = SettingsOptions.Languages.ContainsKey(language) ? language : "auto",
         TonePreset = SettingsOptions.TonePresets.ContainsKey(tone) ? tone : "default",
-        FloaterOpacity = double.IsFinite(settings.FloaterOpacity) ? Math.Clamp(settings.FloaterOpacity, 0.15, 1.0) : 0.42,
+        InterfaceLanguage = AppText.IsSupported(interfaceLanguage) ? interfaceLanguage : AppText.SystemLanguage,
+        FloaterOpacity = double.IsFinite(settings.FloaterOpacity) ? Math.Clamp(settings.FloaterOpacity, 0.10, 1.0) : 0.10,
         RequestTimeoutSeconds = Math.Clamp(settings.RequestTimeoutSeconds, 10, 120),
         CustomPrompt = (settings.CustomPrompt ?? "").Trim(),
         AiServices = services,

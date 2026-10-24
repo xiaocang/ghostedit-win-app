@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Drawing.Drawing2D;
 using System.Windows;
 using GhostEdit.App.Configuration;
+using GhostEdit.App.Localization;
 using GhostEdit.App.Platform;
 using GhostEdit.App.Views;
 using GhostEdit.Core.Corrections;
@@ -38,7 +39,7 @@ public sealed class TrayController : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException)
         {
-            _startupError = "Startup setting could not be applied.";
+            _startupError = AppText.Get("Startup setting could not be applied.", _settings.InterfaceLanguage);
         }
         var executable = Environment.ProcessPath ?? typeof(TrayController).Assembly.Location;
         _trayIcon = System.Drawing.Icon.ExtractAssociatedIcon(executable)
@@ -48,7 +49,8 @@ public sealed class TrayController : IDisposable
             _trayIcon,
             OpenSettings,
             () => ExitRequested?.Invoke(this, EventArgs.Empty),
-            dark);
+            dark,
+            _settings.InterfaceLanguage);
 
         _tray = new Forms.NotifyIcon
         {
@@ -66,9 +68,9 @@ public sealed class TrayController : IDisposable
     public void Start()
     {
         if (!_hotkey.TrySet(_settings.HotkeyModifiers, _settings.HotkeyVirtualKey, out var error))
-            _tray.ShowBalloonTip(4500, "GhostEdit shortcut unavailable", error, Forms.ToolTipIcon.Warning);
+            _tray.ShowBalloonTip(4500, AppText.Get("GhostEdit shortcut unavailable", _settings.InterfaceLanguage), error, Forms.ToolTipIcon.Warning);
         else if (!_startupApplied)
-            _tray.ShowBalloonTip(4500, "GhostEdit startup setting", _startupError ?? "Startup setting could not be applied.", Forms.ToolTipIcon.Warning);
+            _tray.ShowBalloonTip(4500, AppText.Get("GhostEdit startup setting", _settings.InterfaceLanguage), _startupError ?? AppText.Get("Startup setting could not be applied.", _settings.InterfaceLanguage), Forms.ToolTipIcon.Warning);
     }
 
     private void OnHotkeyPressed(object? sender, EventArgs e)
@@ -80,26 +82,26 @@ public sealed class TrayController : IDisposable
         var read = SelectionReader.ReadFocusedSelection();
         if (read.Status != SelectionReadStatus.Success || read.Selection is null)
         {
-            ShowError(read.Error ?? "Select text first, then press the correction shortcut.");
+            ShowError(AppText.Get(read.Error ?? "Select text first, then press the correction shortcut.", _settings.InterfaceLanguage));
             return;
         }
 
         if (string.IsNullOrWhiteSpace(read.Selection.Text))
         {
-            ShowError("Select text first, then press the correction shortcut.");
+            ShowError(AppText.Get("Select text first, then press the correction shortcut.", _settings.InterfaceLanguage));
             return;
         }
         var serviceProfile = _settings.AiServices.FirstOrDefault(s => s.Id == _settings.DefaultServiceId);
         if (serviceProfile is null || !serviceProfile.Enabled)
         {
-            ShowError("Configure an AI service in Settings first.");
+            ShowError(AppText.Get("Configure an AI service in Settings first.", _settings.InterfaceLanguage));
             return;
         }
         var apiKey = _store.ReadServiceApiKey(serviceProfile);
 
         var id = _generation.Begin();
         var settings = _settings;
-        _floater = new CorrectionFloater(_settings.FloaterOpacity);
+        _floater = new CorrectionFloater(_settings.FloaterOpacity, _settings.InterfaceLanguage);
         _floater.ShowLoading(read.Selection, () => CancelRequest(id));
         DiagnosticLogger.Write(settings.DiagnosticLogging, "correction.started");
         _ = _activeCorrection.Start(token => RunCorrectionAsync(read.Selection.Text, id, token, settings, serviceProfile, apiKey));
@@ -131,7 +133,7 @@ public sealed class TrayController : IDisposable
             if (_generation.IsCurrent(id) && !cancellationToken.IsCancellationRequested)
             {
                 DiagnosticLogger.Write(settings.DiagnosticLogging, "correction.failed");
-                _floater?.ShowError(ex.Message);
+                _floater?.ShowError(AppText.LocalizeCorrectionError(ex.Message, settings.InterfaceLanguage));
             }
         }
         catch
@@ -139,7 +141,7 @@ public sealed class TrayController : IDisposable
             if (_generation.IsCurrent(id) && !cancellationToken.IsCancellationRequested)
             {
                 DiagnosticLogger.Write(settings.DiagnosticLogging, "correction.failed");
-                _floater?.ShowError("Correction failed. Check your AI service settings and try again.");
+                _floater?.ShowError(AppText.Get("Correction failed. Check your AI service settings and try again.", settings.InterfaceLanguage));
             }
         }
     }
@@ -156,13 +158,13 @@ public sealed class TrayController : IDisposable
         DiagnosticLogger.Write(settings.DiagnosticLogging, unchanged ? "correction.unchanged" : "correction.corrected");
         if (settings.PlaySoundOnSuccess) System.Media.SystemSounds.Asterisk.Play();
         if (settings.NotifyOnSuccess)
-            _tray.ShowBalloonTip(3000, "GhostEdit", unchanged ? "No changes needed." : "Correction is ready to copy.", Forms.ToolTipIcon.Info);
+            _tray.ShowBalloonTip(3000, "GhostEdit", AppText.Get(unchanged ? "No changes needed." : "Correction is ready to copy.", settings.InterfaceLanguage), Forms.ToolTipIcon.Info);
     }
 
     private void ShowError(string message)
     {
         _floater?.Close();
-        _floater = new CorrectionFloater(_settings.FloaterOpacity);
+        _floater = new CorrectionFloater(_settings.FloaterOpacity, _settings.InterfaceLanguage);
         _floater.ShowError(message);
     }
 
@@ -174,10 +176,27 @@ public sealed class TrayController : IDisposable
             return;
         }
         if (_shutdownStarted) return;
-        _settingsWindow = new SettingsWindow(_store, _hotkey, _settings, settings => _settings = settings,
+        _settingsWindow = new SettingsWindow(_store, _hotkey, _settings, settings =>
+        {
+            var languageChanged = _settings.InterfaceLanguage != settings.InterfaceLanguage;
+            _settings = settings;
+            if (languageChanged) RefreshTrayMenuLanguage();
+        },
             operationRegistry: _settingsOperations);
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
+    }
+
+    private void RefreshTrayMenuLanguage()
+    {
+        var previous = _tray.ContextMenuStrip;
+        _tray.ContextMenuStrip = CreateContextMenu(
+            _trayIcon,
+            OpenSettings,
+            () => ExitRequested?.Invoke(this, EventArgs.Empty),
+            IsDarkMode(),
+            _settings.InterfaceLanguage);
+        previous?.Dispose();
     }
 
     public async Task ShutdownAsync(TimeSpan timeout)
@@ -235,7 +254,8 @@ public sealed class TrayController : IDisposable
         System.Drawing.Icon trayIcon,
         Action openSettings,
         Action exit,
-        bool dark)
+        bool dark,
+        string interfaceLanguage = AppText.SystemLanguage)
     {
         var contextMenu = new Forms.ContextMenuStrip
         {
@@ -247,12 +267,12 @@ public sealed class TrayController : IDisposable
             Font = new System.Drawing.Font("Segoe UI", 9.5f),
             Renderer = new GhostEditMenuRenderer(dark),
         };
-        contextMenu.Items.Add(new Forms.ToolStripMenuItem("Settings", trayIcon.ToBitmap(), (_, _) => openSettings())
+        contextMenu.Items.Add(new Forms.ToolStripMenuItem(AppText.Get("Settings", interfaceLanguage), trayIcon.ToBitmap(), (_, _) => openSettings())
         {
             Padding = new Forms.Padding(10, 7, 10, 7),
             ImageScaling = Forms.ToolStripItemImageScaling.SizeToFit,
         });
-        contextMenu.Items.Add(new Forms.ToolStripMenuItem("Exit", null, (_, _) => exit())
+        contextMenu.Items.Add(new Forms.ToolStripMenuItem(AppText.Get("Exit", interfaceLanguage), null, (_, _) => exit())
         {
             Padding = new Forms.Padding(10, 7, 10, 7),
         });

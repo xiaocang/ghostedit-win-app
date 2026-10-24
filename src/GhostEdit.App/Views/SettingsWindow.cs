@@ -8,6 +8,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using GhostEdit.App.Configuration;
+using GhostEdit.App.Localization;
 using GhostEdit.App.Platform;
 using GhostEdit.Core.Configuration;
 using GhostEdit.Core.Corrections;
@@ -40,6 +41,7 @@ public sealed class SettingsWindow : Window
     private readonly TextBox _hotkeyField = new();
     private readonly TextBox _customPrompt = new();
     private readonly ComboBox _targetLanguage = new();
+    private readonly ComboBox _interfaceLanguagePicker = new();
     private readonly ComboBox _tonePreset = new();
     private readonly ComboBox _timeout = new();
     private readonly CheckBox _launchAtStartup = new();
@@ -54,14 +56,13 @@ public sealed class SettingsWindow : Window
     private readonly TextBlock _opacityPreviewText = new();
     private readonly ComboBox _serviceSelector = new();
     private readonly ComboBox _providerPicker = new();
-    private readonly ComboBox _newProviderPicker = new();
     private readonly TextBox _serviceName = new();
     private readonly TextBox _executablePath = new();
     private readonly CheckBox _useAsDefault = new();
     private readonly TextBlock _modelHint = new();
     private readonly Button _refreshModels = new();
     private readonly Button _testConnection = new();
-    private Button? _addServiceButton;
+    private Button? _addProfileButton;
     private Button? _saveButton;
     private readonly TextBlock _connectionStatus = new();
     private List<AiServiceProfile> _workingProfiles = [];
@@ -76,7 +77,15 @@ public sealed class SettingsWindow : Window
     private FrameworkElement? _keySettingRow;
     private FrameworkElement? _executableSettingRow;
     private readonly Dictionary<string, Button> _navigation = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Name, string Glyph)> _navigationItems = new(StringComparer.Ordinal);
     private readonly Dictionary<string, FrameworkElement> _pages = new(StringComparer.Ordinal);
+    private ColumnDefinition? _navigationColumn;
+    private StackPanel? _navigationPanel;
+    private StackPanel? _navigationBrand;
+    private TextBlock? _navigationBrandLabel;
+    private Button? _navigationToggle;
+    private bool _navigationCollapsed;
+    private int _navigationAnimationVersion;
     private readonly Brush _windowBrush;
     private readonly Brush _cardBrush;
     private readonly Brush _hoverBrush;
@@ -90,6 +99,7 @@ public sealed class SettingsWindow : Window
     private uint _modifiers;
     private uint _virtualKey;
     private string _activePage = "general";
+    private readonly string _interfaceLanguage;
 
     public SettingsWindow(SettingsStore store, GlobalHotkeyService hotkey, UserSettings settings, Action<UserSettings> onSaved,
         bool previewOnly = false, ApplicationOperationRegistry? operationRegistry = null)
@@ -100,6 +110,7 @@ public sealed class SettingsWindow : Window
         _operationRegistry = operationRegistry ?? new ApplicationOperationRegistry();
         _previewOnly = previewOnly;
         _currentSettings = SettingsStore.Normalize(settings);
+        _interfaceLanguage = _currentSettings.InterfaceLanguage;
         _workingProfiles = _currentSettings.AiServices.ToList();
         _workingDefaultServiceId = _currentSettings.DefaultServiceId;
         _modifiers = settings.HotkeyModifiers;
@@ -123,7 +134,7 @@ public sealed class SettingsWindow : Window
         _lineBrush = Brush(dark ? "#333339" : "#E3E3E8");
         _accentBrush = Brush(dark ? "#A5B4FC" : "#4F46E5");
 
-        Title = "GhostEdit Settings";
+        Title = T("Settings");
         Icon = LoadGhostImage();
         Width = 900;
         Height = 640;
@@ -136,7 +147,7 @@ public sealed class SettingsWindow : Window
         FontSize = 13;
 
         InitializeFields(_currentSettings);
-        var root = new Grid { Margin = new Thickness(16) };
+        var root = new Grid { Margin = new Thickness(12) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -144,17 +155,18 @@ public sealed class SettingsWindow : Window
         var heading = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(2, 0, 0, 12) };
         heading.Children.Add(new Image { Source = LoadGhostImage(), Width = 30, Height = 30, Stretch = System.Windows.Media.Stretch.Uniform, Margin = new Thickness(0, 1, 10, 0) });
         var headingCopy = new StackPanel { VerticalAlignment = System.Windows.VerticalAlignment.Center };
-        headingCopy.Children.Add(new TextBlock { Text = "Settings", FontSize = 21, FontWeight = FontWeights.SemiBold, Foreground = _textBrush });
-        headingCopy.Children.Add(new TextBlock { Text = "Tune GhostEdit to fit your writing workflow.", Margin = new Thickness(0, 2, 0, 0), Foreground = _mutedBrush, FontSize = 12 });
+        headingCopy.Children.Add(new TextBlock { Text = T("Settings"), FontSize = 21, FontWeight = FontWeights.SemiBold, Foreground = _textBrush });
+        headingCopy.Children.Add(new TextBlock { Text = T("Tune GhostEdit to fit your writing workflow."), Margin = new Thickness(0, 2, 0, 0), Foreground = _mutedBrush, FontSize = 12 });
         heading.Children.Add(headingCopy);
         root.Children.Add(heading);
 
         var body = new Grid();
-        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(172) });
+        _navigationColumn = new ColumnDefinition { Width = new GridLength(154) };
+        body.ColumnDefinitions.Add(_navigationColumn);
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         body.Children.Add(BuildNavigation());
         Grid.SetColumn(_pageHost, 1);
-        _pageHost.Margin = new Thickness(16, 0, 0, 0);
+        _pageHost.Margin = new Thickness(12, 0, 0, 0);
         body.Children.Add(_pageHost);
         Grid.SetRow(body, 1);
         root.Children.Add(body);
@@ -165,14 +177,14 @@ public sealed class SettingsWindow : Window
         _status.VerticalAlignment = System.Windows.VerticalAlignment.Center;
         _status.Foreground = _mutedBrush;
         footer.Children.Add(_status);
-        var save = MakeButton("Save changes", primary: true);
+        var save = MakeButton(T("Save changes"), primary: true);
         _saveButton = save;
         save.MinWidth = 132;
         save.IsEnabled = !_previewOnly;
         if (_previewOnly)
         {
-            save.Content = "Preview only";
-            _status.Text = "Developer preview: settings are read-only and will not be saved.";
+            save.Content = T("Preview only");
+            _status.Text = T("Developer preview: settings are read-only and will not be saved.");
         }
         save.Click += (_, _) => SaveSettings();
         Grid.SetColumn(save, 1);
@@ -198,21 +210,30 @@ public sealed class SettingsWindow : Window
         _hotkeyField.IsReadOnly = true;
         _hotkeyField.PreviewKeyDown += CaptureHotkey;
 
+        foreach (var language in new[]
+                 {
+                     (Id: AppText.SystemLanguage, Name: "System"),
+                     (Id: AppText.SimplifiedChinese, Name: "简体中文"),
+                     (Id: AppText.English, Name: "English"),
+                 })
+            _interfaceLanguagePicker.Items.Add(new ComboBoxItem { Content = T(language.Name), Tag = language.Id });
+        SelectComboValue(_interfaceLanguagePicker, settings.InterfaceLanguage);
+
         foreach (var item in SettingsOptions.Languages)
-            _targetLanguage.Items.Add(new ComboBoxItem { Content = item.Value, Tag = item.Key });
+            _targetLanguage.Items.Add(new ComboBoxItem { Content = T(item.Value), Tag = item.Key });
         SelectComboValue(_targetLanguage, settings.TargetLanguage);
         foreach (var item in SettingsOptions.TonePresets)
-            _tonePreset.Items.Add(new ComboBoxItem { Content = item.Value, Tag = item.Key });
+            _tonePreset.Items.Add(new ComboBoxItem { Content = T(item.Value), Tag = item.Key });
         SelectComboValue(_tonePreset, settings.TonePreset);
         foreach (var seconds in new[] { 10, 15, 20, 30, 45, 60, 90, 120 })
-            _timeout.Items.Add(new ComboBoxItem { Content = $"{seconds} seconds", Tag = seconds });
+            _timeout.Items.Add(new ComboBoxItem { Content = T("{0} seconds", seconds), Tag = seconds });
         SelectComboValue(_timeout, settings.RequestTimeoutSeconds);
 
         _launchAtStartup.IsChecked = settings.LaunchAtStartup;
         _playSound.IsChecked = settings.PlaySoundOnSuccess;
         _notifyOnSuccess.IsChecked = settings.NotifyOnSuccess;
         _diagnosticLogging.IsChecked = settings.DiagnosticLogging;
-        _opacitySlider.Minimum = 0.15;
+        _opacitySlider.Minimum = 0.10;
         _opacitySlider.Maximum = 1;
         _opacitySlider.TickFrequency = 0.05;
         _opacitySlider.IsSnapToTickEnabled = true;
@@ -223,13 +244,10 @@ public sealed class SettingsWindow : Window
         _customPrompt.MaxLength = 4000;
         _keyStatus.TextWrapping = TextWrapping.Wrap;
         foreach (var definition in AiServiceCatalog.All)
-        {
             _providerPicker.Items.Add(new ComboBoxItem { Content = ProviderIdentity(definition.Id, definition.Name), Tag = definition.Id });
-            _newProviderPicker.Items.Add(new ComboBoxItem { Content = ProviderIdentity(definition.Id, definition.Name), Tag = definition.Id });
-        }
-        SelectComboValue(_newProviderPicker, "custom-openai");
+        SelectComboValue(_providerPicker, "custom-openai");
         _serviceSelector.SelectionChanged += (_, _) => SelectServiceProfile();
-        _providerPicker.SelectionChanged += (_, _) => ProviderChanged();
+        _providerPicker.SelectionChanged += (_, _) => SelectProviderFromCatalog();
         _useAsDefault.Checked += (_, _) =>
         {
             if (!_loadingServiceControls && _editingProfileId is not null)
@@ -247,6 +265,26 @@ public sealed class SettingsWindow : Window
     private FrameworkElement BuildNavigation()
     {
         var nav = new StackPanel { Margin = new Thickness(0, 2, 0, 0) };
+        _navigationPanel = nav;
+        _navigationToggle = new Button
+        {
+            Content = $"‹ {T("Collapse")}",
+            Height = 32,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = System.Windows.HorizontalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 7),
+            Padding = new Thickness(6, 0, 6, 0),
+            Foreground = _mutedBrush,
+            Background = _cardBrush,
+            BorderBrush = _lineBrush,
+            BorderThickness = new Thickness(1),
+            Cursor = System.Windows.Input.Cursors.Hand,
+            ToolTip = T("Collapse navigation"),
+        };
+        _navigationToggle.Template = RoundedButtonTemplate(7);
+        System.Windows.Automation.AutomationProperties.SetName(_navigationToggle, T("Collapse navigation"));
+        _navigationToggle.Click += (_, _) => SetNavigationCollapsed(!_navigationCollapsed);
+        nav.Children.Add(_navigationToggle);
         var items = new (string Id, string Name, string Glyph)[]
         {
             ("general", "General", "\uE713"),
@@ -257,36 +295,101 @@ public sealed class SettingsWindow : Window
         };
         foreach (var item in items)
         {
+            _navigationItems[item.Id] = (item.Name, item.Glyph);
             var button = new Button
             {
-                Content = NavigationContent(item.Glyph, item.Name),
+                Content = NavigationContent(item.Glyph, T(item.Name)),
                 Height = 38,
                 HorizontalContentAlignment = System.Windows.HorizontalAlignment.Stretch,
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch,
-                Margin = new Thickness(0, 0, 8, 4),
-                Padding = new Thickness(10, 0, 9, 0),
+                Margin = new Thickness(0, 0, 6, 3),
+                Padding = new Thickness(8, 0, 8, 0),
                 Foreground = _mutedBrush,
                 Background = System.Windows.Media.Brushes.Transparent,
                 BorderThickness = new Thickness(0),
                 Cursor = System.Windows.Input.Cursors.Hand,
                 Tag = item.Id,
-                ToolTip = item.Name,
+                ToolTip = T(item.Name),
             };
             button.Template = RoundedButtonTemplate(8);
+            System.Windows.Automation.AutomationProperties.SetName(button, T(item.Name));
             button.Click += (_, _) => SelectPage(item.Id, animate: true);
             _navigation[item.Id] = button;
             nav.Children.Add(button);
         }
-        var divider = new Border { Height = 1, Background = _lineBrush, Margin = new Thickness(0, 14, 16, 13) };
+        var divider = new Border { Height = 1, Background = _lineBrush, Margin = new Thickness(0, 10, 10, 10) };
         nav.Children.Add(divider);
-        var brand = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(8, 0, 0, 0) };
+        var brand = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 0) };
+        _navigationBrand = brand;
         brand.Children.Add(new Image { Source = LoadGhostImage(), Width = 19, Height = 19, Stretch = System.Windows.Media.Stretch.Uniform, Margin = new Thickness(0, 0, 6, 0) });
-        brand.Children.Add(new TextBlock { Text = "GhostEdit · Windows", FontSize = 10.5, Foreground = _mutedBrush, VerticalAlignment = System.Windows.VerticalAlignment.Center });
+        _navigationBrandLabel = new TextBlock { Text = "GhostEdit · Windows", FontSize = 10.5, Foreground = _mutedBrush, VerticalAlignment = System.Windows.VerticalAlignment.Center };
+        brand.Children.Add(_navigationBrandLabel);
         nav.Children.Add(brand);
         return nav;
     }
 
-    private UIElement NavigationContent(string glyph, string title)
+    private void SetNavigationCollapsed(bool collapsed)
+    {
+        _navigationCollapsed = collapsed;
+        var animationVersion = ++_navigationAnimationVersion;
+        if (_navigationColumn is not null)
+        {
+            var target = collapsed ? 64d : 154d;
+            if (SystemParameters.ClientAreaAnimation)
+            {
+                var animation = new GridLengthAnimation
+                {
+                    From = new GridLength(Math.Max(1, _navigationColumn.ActualWidth)),
+                    To = new GridLength(target),
+                    Duration = TimeSpan.FromMilliseconds(190),
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                };
+                var clock = animation.CreateClock();
+                clock.Completed += (_, _) =>
+                {
+                    if (animationVersion != _navigationAnimationVersion || _navigationColumn is null) return;
+                    _navigationColumn.BeginAnimation(ColumnDefinition.WidthProperty, null);
+                    _navigationColumn.Width = new GridLength(target);
+                };
+                _navigationColumn.ApplyAnimationClock(ColumnDefinition.WidthProperty, clock, HandoffBehavior.SnapshotAndReplace);
+            }
+            else
+            {
+                _navigationColumn.BeginAnimation(ColumnDefinition.WidthProperty, null);
+                _navigationColumn.Width = new GridLength(target);
+            }
+        }
+        _pageHost.Margin = new Thickness(collapsed ? 8 : 12, 0, 0, 0);
+        if (_navigationToggle is not null)
+        {
+            _navigationToggle.Content = collapsed ? T("Expand") : $"‹ {T("Collapse")}";
+            _navigationToggle.ToolTip = T(collapsed ? "Expand navigation" : "Collapse navigation");
+            System.Windows.Automation.AutomationProperties.SetName(_navigationToggle, T(collapsed ? "Expand navigation" : "Collapse navigation"));
+            _navigationToggle.Padding = collapsed ? new Thickness(2, 0, 2, 0) : new Thickness(6, 0, 6, 0);
+        }
+        foreach (var pair in _navigation)
+        {
+            var details = _navigationItems[pair.Key];
+            pair.Value.Content = NavigationContent(details.Glyph, T(details.Name), collapsed);
+            pair.Value.HorizontalContentAlignment = collapsed
+                ? System.Windows.HorizontalAlignment.Center
+                : System.Windows.HorizontalAlignment.Stretch;
+            pair.Value.Padding = collapsed ? new Thickness(0) : new Thickness(8, 0, 8, 0);
+            pair.Value.ToolTip = collapsed ? T(details.Name) : null;
+        }
+        if (_navigationBrand is not null)
+        {
+            _navigationBrand.Margin = new Thickness(collapsed ? 0 : 6, 0, 0, 0);
+            if (_navigationBrand.Children.OfType<Image>().FirstOrDefault() is { } icon)
+                icon.Margin = new Thickness(0, 0, collapsed ? 0 : 6, 0);
+        }
+        if (_navigationBrandLabel is not null)
+            _navigationBrandLabel.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        if (_navigationPanel is not null)
+            foreach (var child in _navigationPanel.Children.OfType<FrameworkElement>()) child.UpdateLayout();
+    }
+
+    private UIElement NavigationContent(string glyph, string title, bool collapsed = false)
     {
         var row = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = System.Windows.VerticalAlignment.Center };
         row.Children.Add(new TextBlock
@@ -297,7 +400,7 @@ public sealed class SettingsWindow : Window
             Width = 25,
             VerticalAlignment = System.Windows.VerticalAlignment.Center,
         });
-        row.Children.Add(new TextBlock { Text = title, VerticalAlignment = System.Windows.VerticalAlignment.Center });
+        if (!collapsed) row.Children.Add(new TextBlock { Text = title, VerticalAlignment = System.Windows.VerticalAlignment.Center });
         return row;
     }
 
@@ -305,22 +408,19 @@ public sealed class SettingsWindow : Window
     {
         _pages["general"] = BuildPage("General", "Choose the language and tone GhostEdit uses when editing your text.",
             MakeCard("Writing preferences", "These options are included in the correction request.",
+                SettingRow("Interface language", "Choose System, 简体中文, or English. Applies when Settings is reopened.", _interfaceLanguagePicker),
                 SettingRow("Target language", "Auto keeps the language you wrote in. Choose another language to translate and correct.", _targetLanguage),
                 SettingRow("Tone", "Keep your voice, or choose a writing style.", _tonePreset)));
 
-        var addProvider = new Grid();
-        addProvider.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        addProvider.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        addProvider.Children.Add(StyleCombo(_newProviderPicker));
-        var addService = MakeButton("Add service", primary: false);
-        _addServiceButton = addService;
-        addService.Margin = new Thickness(0, 8, 0, 0);
-        addService.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
-        addService.Click += (_, _) => AddServiceProfile();
-        Grid.SetRow(addService, 1);
-        addProvider.Children.Add(addService);
-        var profilePicker = SettingRow("Configured services", "Choose the default service or add another profile.", _serviceSelector);
-        _refreshModels.Content = "Refresh models";
+        var servicePicker = new StackPanel();
+        servicePicker.Children.Add(StyleCombo(_providerPicker));
+        _addProfileButton = MakeButton("Add profile", primary: false);
+        _addProfileButton.Margin = new Thickness(0, 6, 0, 0);
+        _addProfileButton.HorizontalAlignment = System.Windows.HorizontalAlignment.Right;
+        _addProfileButton.Click += (_, _) => AddServiceProfile();
+        servicePicker.Children.Add(_addProfileButton);
+        var profilePicker = SettingRow("Configured profiles", "Select a service from the supported list. Profile edits stay as drafts until Save; only the marked default is used by the shortcut.", _serviceSelector);
+        _refreshModels.Content = T("Refresh models");
         _refreshModels.Padding = new Thickness(10, 6, 10, 6);
         StyleButton(_refreshModels, primary: false);
         _refreshModels.Click += async (_, _) => await RefreshModelsAsync();
@@ -333,12 +433,12 @@ public sealed class SettingsWindow : Window
         _refreshModels.Margin = new Thickness(0, 6, 0, 0);
         modelEditor.Children.Add(_refreshModels);
         var connectionEditor = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
-        _testConnection.Content = "Test connection";
+        _testConnection.Content = T("Test connection");
         _testConnection.Padding = new Thickness(10, 6, 10, 6);
         StyleButton(_testConnection, primary: true);
         _testConnection.Click += async (_, _) => await TestConnectionAsync();
         connectionEditor.Children.Add(_testConnection);
-        _connectionStatus.Text = "Not tested";
+        _connectionStatus.Text = T("Not tested");
         _connectionStatus.Foreground = _mutedBrush;
         _connectionStatus.VerticalAlignment = System.Windows.VerticalAlignment.Center;
         _connectionStatus.Margin = new Thickness(12, 0, 0, 0);
@@ -346,14 +446,13 @@ public sealed class SettingsWindow : Window
         _endpointSettingRow = SettingRow("Endpoint", "Shown for services that accept a custom endpoint.", StyleInput(_endpoint));
         _keySettingRow = SettingRow("API key", "Required only by services that use an API key.", StylePassword(_apiKey));
         _executableSettingRow = SettingRow("Executable path", "Optional explicit CLI executable path; blank uses PATH discovery.", StyleInput(_executablePath));
-        _pages["service"] = BuildPage("AI service", "Configure one or more correction providers. Only the selected default is used by the shortcut.",
+        _pages["service"] = BuildPage("AI service", "Choose a supported service and configure its profile. Changes take effect after saving.",
             MakeCard("Provider profiles", "API keys are protected for this Windows account and never read back into the UI.",
+                SettingRow("AI service", "Choose from the supported service directory. Add another profile when you need a separate account or endpoint.", servicePicker),
                 profilePicker,
-                SettingRow("New provider type", "Choose a type, then add it as a separate profile. Custom OpenAI-compatible is selected initially.", addProvider),
-                SettingRow("Provider type", "Change the selected profile's service protocol.", StyleCombo(_providerPicker)),
                 SettingRow("Name", "A label shown in the service list.", StyleInput(_serviceName)),
                 _endpointSettingRow,
-                SettingRow("Model", "Select a suggestion or enter a model identifier.", modelEditor),
+                SettingRow("Model", "Select a suggestion or enter a model identifier. Codex can be blank to use its CLI default.", modelEditor),
                 _executableSettingRow,
                 _keySettingRow,
                 SettingRow("Key status", "Saved keys are never displayed again.", _keyStatus),
@@ -384,8 +483,8 @@ public sealed class SettingsWindow : Window
     private FrameworkElement BuildPage(string title, string description, params FrameworkElement[] cards)
     {
         var page = new StackPanel { Margin = new Thickness(0, 0, 8, 6) };
-        page.Children.Add(new TextBlock { Text = title, FontSize = 18, FontWeight = FontWeights.SemiBold, Foreground = _textBrush });
-        page.Children.Add(new TextBlock { Text = description, Foreground = _mutedBrush, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12) });
+        page.Children.Add(new TextBlock { Text = T(title), FontSize = 18, FontWeight = FontWeights.SemiBold, Foreground = _textBrush });
+        page.Children.Add(new TextBlock { Text = T(description), Foreground = _mutedBrush, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12) });
         foreach (var card in cards)
         {
             card.Margin = new Thickness(0, 0, 0, 9);
@@ -421,6 +520,9 @@ public sealed class SettingsWindow : Window
     private static void OnComboPreviewMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
         if (sender is not ComboBox combo || combo.IsEditable || !combo.IsEnabled) return;
+        if (e.OriginalSource is System.Windows.DependencyObject source &&
+            ItemsControl.ContainerFromElement(combo, source) is ComboBoxItem)
+            return;
         combo.Focus();
         combo.IsDropDownOpen = !combo.IsDropDownOpen;
         e.Handled = true;
@@ -525,16 +627,39 @@ public sealed class SettingsWindow : Window
         var border = new FrameworkElementFactory(typeof(Border), "ToggleChrome");
         border.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
         border.SetValue(Border.BackgroundProperty, System.Windows.Media.Brushes.Transparent);
-        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        var content = new FrameworkElementFactory(typeof(ContentPresenter), "Arrow");
         content.SetValue(ContentPresenter.HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Center);
         content.SetValue(ContentPresenter.VerticalAlignmentProperty, System.Windows.VerticalAlignment.Center);
+        content.SetValue(FrameworkElement.RenderTransformOriginProperty, new System.Windows.Point(0.5, 0.5));
+        content.SetValue(UIElement.RenderTransformProperty, new RotateTransform());
         content.SetBinding(ContentPresenter.ContentProperty, new System.Windows.Data.Binding("Content") { RelativeSource = RelativeSource.TemplatedParent });
         border.AppendChild(content);
         var template = new ControlTemplate(typeof(System.Windows.Controls.Primitives.ToggleButton)) { VisualTree = border };
         var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
         hover.Setters.Add(new Setter(Border.BackgroundProperty, _hoverBrush, "ToggleChrome"));
         template.Triggers.Add(hover);
+        var expanded = new Trigger { Property = ToggleButton.IsCheckedProperty, Value = true };
+        if (SystemParameters.ClientAreaAnimation)
+        {
+            expanded.EnterActions.Add(new BeginStoryboard { Storyboard = RotationStoryboard(0, 180, 130) });
+            expanded.ExitActions.Add(new BeginStoryboard { Storyboard = RotationStoryboard(180, 0, 130) });
+        }
+        else expanded.Setters.Add(new Setter(RotateTransform.AngleProperty, 180d, "Arrow"));
+        template.Triggers.Add(expanded);
         return template;
+    }
+
+    private static Storyboard RotationStoryboard(double from, double to, int milliseconds)
+    {
+        var storyboard = new Storyboard();
+        var animation = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(milliseconds))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut },
+        };
+        Storyboard.SetTargetName(animation, "Arrow");
+        Storyboard.SetTargetProperty(animation, new PropertyPath("(UIElement.RenderTransform).(RotateTransform.Angle)"));
+        storyboard.Children.Add(animation);
+        return storyboard;
     }
 
     private Style MagpieComboItemStyle()
@@ -575,9 +700,41 @@ public sealed class SettingsWindow : Window
     {
         if (_loadingServiceControls || _serviceBusy) return;
         _workingProfiles = FlushSelectedProfile(_workingProfiles);
-        var provider = SelectedComboTag(_newProviderPicker, "custom-openai");
+        var provider = SelectedComboTag(_providerPicker, "custom-openai");
         var definition = AiServiceCatalog.Get(provider);
+        var sameProviderCount = _workingProfiles.Count(profile => profile.Provider == provider);
         var profile = new AiServiceProfile
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Provider = provider,
+            Name = sameProviderCount == 0 ? definition.Name : $"{definition.Name} {sameProviderCount + 1}",
+            Endpoint = definition.DefaultEndpoint,
+            Model = definition.DefaultModel,
+        };
+        _workingProfiles = AiServiceProfileOperations.AddIndependent(_workingProfiles, profile);
+        RebuildServiceSelector(profile.Id);
+        ShowServiceProfile(profile);
+        _status.Text = T("New {0} profile is a draft. Save changes to keep it; the marked default remains active until then.", definition.Name);
+    }
+
+    private void SelectProviderFromCatalog()
+    {
+        if (_loadingServiceControls || _serviceBusy) return;
+        var provider = SelectedComboTag(_providerPicker, "custom-openai");
+        if (string.Equals(provider, _editingProviderId, StringComparison.Ordinal)) return;
+
+        _workingProfiles = FlushSelectedProfile(_workingProfiles);
+        var existing = _workingProfiles.FirstOrDefault(profile =>
+            profile.Provider == provider && profile.Id == _workingDefaultServiceId)
+            ?? _workingProfiles.FirstOrDefault(profile => profile.Provider == provider);
+        if (existing is not null)
+        {
+            SelectProfileInList(existing.Id);
+            return;
+        }
+
+        var definition = AiServiceCatalog.Get(provider);
+        var draft = new AiServiceProfile
         {
             Id = Guid.NewGuid().ToString("N"),
             Provider = provider,
@@ -585,10 +742,10 @@ public sealed class SettingsWindow : Window
             Endpoint = definition.DefaultEndpoint,
             Model = definition.DefaultModel,
         };
-        _workingProfiles = AiServiceProfileOperations.AddIndependent(_workingProfiles, profile);
-        RebuildServiceSelector(profile.Id);
-        ShowServiceProfile(profile);
-        _status.Text = $"Added {definition.Name}. Save changes to keep it.";
+        _workingProfiles = AiServiceProfileOperations.AddIndependent(_workingProfiles, draft);
+        RebuildServiceSelector(draft.Id);
+        ShowServiceProfile(draft);
+        _status.Text = T("New {0} profile is a draft. Save changes to keep it; the marked default remains active until then.", definition.Name);
     }
 
     private void SelectServiceProfile()
@@ -640,36 +797,18 @@ public sealed class SettingsWindow : Window
         _executablePath.Text = profile?.ExecutablePath ?? "";
         _apiKey.Clear();
         _keyStatus.Text = profile is { ProtectedApiKey.Length: > 0 }
-            ? "A key is saved for this Windows account. Leave blank to keep it."
-            : "No key is saved for this profile.";
+            ? T("A key is saved for this Windows account. Leave blank to keep it.")
+            : T("No key is saved for this profile.");
         _useAsDefault.IsChecked = profile is not null && profile.Id == _workingDefaultServiceId;
         var provider = profile?.Provider ?? "custom-openai";
         SelectComboValue(_providerPicker, provider);
         UpdateServiceCapabilities(provider);
-        _connectionStatus.Text = "Not tested";
+        _connectionStatus.Text = T("Not tested");
         _connectionStatus.Foreground = _mutedBrush;
         _loadingServiceControls = false;
     }
 
     private string? _editingProviderId;
-
-    private void ProviderChanged()
-    {
-        if (_loadingServiceControls || _serviceBusy) return;
-        var provider = SelectedComboTag(_providerPicker, "custom-openai");
-        var definition = AiServiceCatalog.Get(provider);
-        if (!string.Equals(provider, _editingProviderId, StringComparison.Ordinal))
-        {
-            _editingProviderId = provider;
-            _endpoint.Text = definition.DefaultEndpoint;
-            _model.Text = definition.DefaultModel;
-            _serviceName.Text = definition.Name;
-            _executablePath.Clear();
-            _apiKey.Clear();
-            _keyStatus.Text = "Save this profile with a new key if required.";
-        }
-        UpdateServiceCapabilities(provider);
-    }
 
     private void UpdateServiceCapabilities(string provider)
     {
@@ -679,12 +818,12 @@ public sealed class SettingsWindow : Window
         _executableSettingRow!.Visibility = definition.UsesExecutablePath ? Visibility.Visible : Visibility.Collapsed;
         _modelHint.Text = definition.ModelSource switch
         {
-            "Live provider catalog" => "Refresh loads this provider’s current catalog.",
-            "Refresh from running server" => "Refresh contacts the configured, already-running Ollama service; it does not start or download models.",
+            "Live provider catalog" => T("Refresh loads this provider’s current catalog."),
+            "Refresh from running server" => T("Refresh contacts the configured, already-running Ollama service; it does not start or download models."),
             "CLI discovery on explicit request" => provider == "codex"
-                ? "Blank uses the Codex CLI default."
-                : "Refresh reads model suggestions from the installed CLI. It does not send a correction request.",
-            _ => $"Model list: {definition.ModelSource.ToLowerInvariant()}. You can enter a model name manually.",
+                ? T("Blank uses the Codex CLI default.")
+                : T("Refresh reads model suggestions from the installed CLI. It does not send a correction request."),
+            _ => T("Model list: {0}. You can enter a model name manually.", definition.ModelSource.ToLowerInvariant()),
         };
         _refreshModels.IsEnabled = !_previewOnly && definition.ModelSource is "Live provider catalog" or "Refresh from running server" or "Static suggestions" or "CLI discovery on explicit request";
     }
@@ -694,8 +833,8 @@ public sealed class SettingsWindow : Window
         if (_editingProfileId is null) return profiles;
         var index = profiles.FindIndex(p => p.Id == _editingProfileId);
         if (index < 0) return profiles;
-        var provider = SelectedComboTag(_providerPicker, "custom-openai");
         var previous = profiles[index];
+        var provider = previous.Provider;
         var updated = previous with
         {
             Provider = provider,
@@ -703,7 +842,7 @@ public sealed class SettingsWindow : Window
             Endpoint = _endpoint.Text.Trim(),
             Model = _model.Text.Trim(),
             ExecutablePath = _executablePath.Text.Trim(),
-            ProtectedApiKey = provider == previous.Provider ? previous.ProtectedApiKey : "",
+            ProtectedApiKey = previous.ProtectedApiKey,
         };
         if (!string.IsNullOrWhiteSpace(_apiKey.Password)) updated = _store.WithServiceApiKey(updated, _apiKey.Password);
         profiles[index] = updated;
@@ -713,7 +852,7 @@ public sealed class SettingsWindow : Window
     private async Task RefreshModelsAsync()
     {
         if (_serviceBusy || _windowClosed) return;
-        if (_previewOnly) { _status.Text = "Model refresh is disabled in developer preview."; return; }
+        if (_previewOnly) { _status.Text = T("Model refresh is disabled in developer preview."); return; }
         var profiles = FlushSelectedProfile(_workingProfiles);
         var profile = profiles.FirstOrDefault(p => p.Id == _editingProfileId);
         if (profile is null) return;
@@ -724,7 +863,7 @@ public sealed class SettingsWindow : Window
         try
         {
             SetServiceBusy(true);
-            _status.Text = "Loading model names…";
+            _status.Text = T("Loading model names…");
             using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
             var names = await EasyDictModelCatalog.FetchAsync(http, profile, _store.ReadServiceApiKey(profile), operation.Token);
             if (_windowClosed) return;
@@ -732,16 +871,16 @@ public sealed class SettingsWindow : Window
             foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase))
                 _model.Items.Add(new ComboBoxItem { Content = name, Tag = name });
             _model.Text = profile.Model;
-            _status.Text = names.Count == 0 ? "No models were returned. Enter a model name manually." : $"Loaded {names.Count} model names.";
+            _status.Text = names.Count == 0 ? T("No models were returned. Enter a model name manually.") : T("Loaded {0} model names.", names.Count);
         }
         catch (OperationCanceledException)
         {
             if (!_windowClosed)
-                _status.Text = _windowLifetime.IsCancellationRequested ? "" : "Model list request timed out.";
+                _status.Text = _windowLifetime.IsCancellationRequested ? "" : T("Model list request timed out.");
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or Easydict.TranslationService.TranslationException)
         {
-            if (!_windowClosed) _status.Text = "Model list could not be loaded. Check the service configuration and try again.";
+            if (!_windowClosed) _status.Text = T("Model list could not be loaded. Check the service configuration and try again.");
         }
         finally
         {
@@ -757,10 +896,10 @@ public sealed class SettingsWindow : Window
     private async Task TestConnectionAsync()
     {
         if (_serviceBusy || _windowClosed) return;
-        if (_previewOnly) { _connectionStatus.Text = "Connection tests are disabled in developer preview."; return; }
+        if (_previewOnly) { _connectionStatus.Text = T("Connection tests are disabled in developer preview."); return; }
         var profiles = FlushSelectedProfile(_workingProfiles);
         var profile = profiles.FirstOrDefault(p => p.Id == _editingProfileId);
-        if (profile is null) { _connectionStatus.Text = "Add this profile first."; return; }
+        if (profile is null) { _connectionStatus.Text = T("Add this profile first."); return; }
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(_windowLifetime.Token);
         operation.CancelAfter(TimeSpan.FromSeconds(20));
         using var operationLease = _operationRegistry.Track(operation);
@@ -768,7 +907,7 @@ public sealed class SettingsWindow : Window
         try
         {
             SetServiceBusy(true);
-            _connectionStatus.Text = "Testing…";
+            _connectionStatus.Text = T("Testing…");
             using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
             var prompt = new CorrectionPromptOptions(
                 SelectedComboTag(_targetLanguage, "auto"), SelectedComboTag(_tonePreset, "default"), _customPrompt.Text);
@@ -776,7 +915,7 @@ public sealed class SettingsWindow : Window
             await provider.CorrectAsync("This sentence are only a connection test.", operation.Token);
             if (!_windowClosed)
             {
-                _connectionStatus.Text = "Connected";
+                _connectionStatus.Text = T("Connected");
                 _connectionStatus.Foreground = Brush("#3A9A61");
             }
         }
@@ -784,7 +923,7 @@ public sealed class SettingsWindow : Window
         {
             if (!_windowClosed)
             {
-                _connectionStatus.Text = _windowLifetime.IsCancellationRequested ? "" : "Timed out";
+                _connectionStatus.Text = _windowLifetime.IsCancellationRequested ? "" : T("Timed out");
                 _connectionStatus.Foreground = Brush("#CF8A27");
             }
         }
@@ -800,7 +939,7 @@ public sealed class SettingsWindow : Window
         {
             if (!_windowClosed)
             {
-                _connectionStatus.Text = "Could not connect; check the settings.";
+                _connectionStatus.Text = T("Could not connect; check the settings.");
                 _connectionStatus.Foreground = Brush("#D24B4B");
             }
         }
@@ -811,19 +950,19 @@ public sealed class SettingsWindow : Window
         }
     }
 
-    private static string ConnectionFailure(string provider, Easydict.TranslationService.TranslationException exception)
+    private string ConnectionFailure(string provider, Easydict.TranslationService.TranslationException exception)
     {
-        if (provider != "codex") return "Request failed; check the endpoint, model, and credentials.";
+        if (provider != "codex") return T("Request failed; check the endpoint, model, and credentials.");
         return exception.ErrorCode switch
         {
-            Easydict.TranslationService.TranslationErrorCode.InvalidApiKey => "Codex is not signed in or its credentials are missing. Run codex login, then test again.",
-            Easydict.TranslationService.TranslationErrorCode.InvalidModel => "This model is unavailable to Codex. Refresh the local model list or choose another model.",
-            Easydict.TranslationService.TranslationErrorCode.RateLimited => "Codex usage limit reached. Try again later.",
-            Easydict.TranslationService.TranslationErrorCode.Timeout => "Codex request timed out. Try again or increase the timeout.",
+            Easydict.TranslationService.TranslationErrorCode.InvalidApiKey => T("Codex is not signed in or its credentials are missing. Run codex login, then test again."),
+            Easydict.TranslationService.TranslationErrorCode.InvalidModel => T("This model is unavailable to Codex. Refresh the local model list or choose another model."),
+            Easydict.TranslationService.TranslationErrorCode.RateLimited => T("Codex usage limit reached. Try again later."),
+            Easydict.TranslationService.TranslationErrorCode.Timeout => T("Codex request timed out. Try again or increase the timeout."),
             Easydict.TranslationService.TranslationErrorCode.ServiceUnavailable when exception.Message.Contains("must be updated", StringComparison.OrdinalIgnoreCase)
-                => "This Codex CLI version is not compatible. Update Codex CLI and try again.",
-            Easydict.TranslationService.TranslationErrorCode.ServiceUnavailable => "Codex CLI could not start. Check the installation and executable path.",
-            _ => "Codex request failed. Check the selected model and local Codex login.",
+                => T("This Codex CLI version is not compatible. Update Codex CLI and try again."),
+            Easydict.TranslationService.TranslationErrorCode.ServiceUnavailable => T("Codex CLI could not start. Check the installation and executable path."),
+            _ => T("Codex request failed. Check the selected model and local Codex login."),
         };
     }
 
@@ -832,14 +971,13 @@ public sealed class SettingsWindow : Window
         _serviceBusy = busy;
         _serviceSelector.IsEnabled = !busy;
         _providerPicker.IsEnabled = !busy;
-        _newProviderPicker.IsEnabled = !busy;
         _serviceName.IsEnabled = !busy;
         _endpoint.IsEnabled = !busy;
         _model.IsEnabled = !busy;
         _executablePath.IsEnabled = !busy;
         _apiKey.IsEnabled = !busy;
         _useAsDefault.IsEnabled = !busy;
-        _addServiceButton?.SetCurrentValue(IsEnabledProperty, !busy);
+        _addProfileButton?.SetCurrentValue(IsEnabledProperty, !busy);
         _saveButton?.SetCurrentValue(IsEnabledProperty, !busy && !_previewOnly);
         _refreshModels.IsEnabled = !busy && !_previewOnly && (AiServiceCatalog.Get(SelectedComboTag(_providerPicker, "custom-openai")).ModelSource is "Live provider catalog" or "Refresh from running server" or "Static suggestions" or "CLI discovery on explicit request");
         _testConnection.IsEnabled = !busy && !_previewOnly;
@@ -848,8 +986,8 @@ public sealed class SettingsWindow : Window
     private Border MakeCard(string title, string description, params FrameworkElement[] rows)
     {
         var content = new StackPanel();
-        content.Children.Add(new TextBlock { Text = title, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = _textBrush });
-        content.Children.Add(new TextBlock { Text = description, FontSize = 10.5, Foreground = _mutedBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 6) });
+        content.Children.Add(new TextBlock { Text = T(title), FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = _textBrush });
+        content.Children.Add(new TextBlock { Text = T(description), FontSize = 10.5, Foreground = _mutedBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 6) });
         foreach (var row in rows) content.Children.Add(row);
         return new Border
         {
@@ -870,8 +1008,8 @@ public sealed class SettingsWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(242) });
         var text = new StackPanel { Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = System.Windows.VerticalAlignment.Center };
-        text.Children.Add(new TextBlock { Text = title, Foreground = _textBrush, FontWeight = FontWeights.Medium });
-        text.Children.Add(new TextBlock { Text = subtitle, Foreground = _mutedBrush, FontSize = 10.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+        text.Children.Add(new TextBlock { Text = T(title), Foreground = _textBrush, FontWeight = FontWeights.Medium });
+        text.Children.Add(new TextBlock { Text = T(subtitle), Foreground = _mutedBrush, FontSize = 10.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
         grid.Children.Add(text);
         if (control is FrameworkElement frameworkElement)
         {
@@ -891,8 +1029,8 @@ public sealed class SettingsWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(260) });
         var text = new StackPanel();
-        text.Children.Add(new TextBlock { Text = "Background opacity", Foreground = _textBrush, FontWeight = FontWeights.Medium });
-        text.Children.Add(new TextBlock { Text = "Lower values let more of the desktop show through.", Foreground = _mutedBrush, FontSize = 11, Margin = new Thickness(0, 3, 0, 0) });
+        text.Children.Add(new TextBlock { Text = T("Background opacity"), Foreground = _textBrush, FontWeight = FontWeights.Medium });
+        text.Children.Add(new TextBlock { Text = T("Lower values let more of the desktop show through."), Foreground = _mutedBrush, FontSize = 11, Margin = new Thickness(0, 3, 0, 0) });
         grid.Children.Add(text);
         var controls = new Grid { VerticalAlignment = System.Windows.VerticalAlignment.Center };
         controls.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -913,8 +1051,8 @@ public sealed class SettingsWindow : Window
         var grid = new Grid { Margin = new Thickness(0, 11, 0, 7) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(260) });
-        grid.Children.Add(new TextBlock { Text = "Preview", Foreground = _mutedBrush, VerticalAlignment = System.Windows.VerticalAlignment.Center });
-        _opacityPreviewText.Text = "GhostEdit correction preview";
+        grid.Children.Add(new TextBlock { Text = T("Preview"), Foreground = _mutedBrush, VerticalAlignment = System.Windows.VerticalAlignment.Center });
+        _opacityPreviewText.Text = T("GhostEdit correction preview");
         _opacityPreviewText.Foreground = _textBrush;
         _opacityPreviewText.Margin = new Thickness(12, 9, 12, 9);
         _opacityPreview.Child = _opacityPreviewText;
@@ -1014,6 +1152,8 @@ public sealed class SettingsWindow : Window
         indicator.SetValue(Border.BorderThicknessProperty, new Thickness(1));
         indicator.SetValue(Border.BorderBrushProperty, _lineBrush);
         indicator.SetValue(Border.BackgroundProperty, _inputBrush);
+        indicator.SetValue(FrameworkElement.RenderTransformOriginProperty, new System.Windows.Point(0.5, 0.5));
+        indicator.SetValue(UIElement.RenderTransformProperty, new ScaleTransform());
         var mark = new FrameworkElementFactory(typeof(TextBlock), "Mark");
         mark.SetValue(TextBlock.TextProperty, "✓");
         mark.SetValue(TextBlock.FontSizeProperty, 11d);
@@ -1021,6 +1161,8 @@ public sealed class SettingsWindow : Window
         mark.SetValue(TextBlock.ForegroundProperty, _accentForegroundBrush);
         mark.SetValue(TextBlock.HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Center);
         mark.SetValue(TextBlock.VerticalAlignmentProperty, System.Windows.VerticalAlignment.Center);
+        mark.SetValue(FrameworkElement.RenderTransformOriginProperty, new System.Windows.Point(0.5, 0.5));
+        mark.SetValue(UIElement.RenderTransformProperty, new ScaleTransform(0.75, 0.75));
         mark.SetValue(UIElement.VisibilityProperty, Visibility.Collapsed);
         indicator.AppendChild(mark);
         root.AppendChild(indicator);
@@ -1034,6 +1176,11 @@ public sealed class SettingsWindow : Window
         selected.Setters.Add(new Setter(Border.BackgroundProperty, _accentBrush, "Indicator"));
         selected.Setters.Add(new Setter(Border.BorderBrushProperty, _accentBrush, "Indicator"));
         selected.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Visible, "Mark"));
+        if (SystemParameters.ClientAreaAnimation)
+        {
+            selected.EnterActions.Add(new BeginStoryboard { Storyboard = CheckboxCheckStoryboard() });
+            selected.ExitActions.Add(new BeginStoryboard { Storyboard = CheckboxUncheckStoryboard() });
+        }
         template.Triggers.Add(selected);
         var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
         hover.Setters.Add(new Setter(Border.BorderBrushProperty, _accentBrush, "Indicator"));
@@ -1052,7 +1199,7 @@ public sealed class SettingsWindow : Window
     {
         var button = new Button
         {
-            Content = title,
+            Content = T(title),
             Padding = new Thickness(13, 7, 13, 7),
             Foreground = primary ? System.Windows.Media.Brushes.White : _textBrush,
             Background = primary ? _accentBrush : _cardBrush,
@@ -1069,6 +1216,7 @@ public sealed class SettingsWindow : Window
 
     private void StyleButton(Button button, bool primary)
     {
+        if (button.Content is string title) button.Content = T(title);
         button.Padding = new Thickness(10, 5, 10, 5);
         button.MinHeight = 32;
         button.FontSize = 12.5;
@@ -1085,6 +1233,8 @@ public sealed class SettingsWindow : Window
     {
         var border = new FrameworkElementFactory(typeof(Border), "Chrome");
         border.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
+        border.SetValue(UIElement.RenderTransformOriginProperty, new System.Windows.Point(0.5, 0.5));
+        border.SetValue(UIElement.RenderTransformProperty, new ScaleTransform());
         border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = RelativeSource.TemplatedParent });
         border.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = RelativeSource.TemplatedParent });
         border.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = RelativeSource.TemplatedParent });
@@ -1109,12 +1259,73 @@ public sealed class SettingsWindow : Window
         disabled.Setters.Add(new Setter(UIElement.OpacityProperty, 0.5));
         disabled.Setters.Add(new Setter(Control.CursorProperty, System.Windows.Input.Cursors.Arrow));
         template.Triggers.Add(disabled);
+        if (SystemParameters.ClientAreaAnimation)
+        {
+            AddScaleEvent(template, UIElement.MouseEnterEvent, 1.015, 1.015, 100);
+            AddScaleEvent(template, UIElement.MouseLeaveEvent, 1.0, 1.0, 120);
+            AddScaleEvent(template, System.Windows.Input.Mouse.MouseDownEvent, 0.97, 0.97, 65);
+            AddScaleEvent(template, System.Windows.Input.Mouse.MouseUpEvent, 1.0, 1.0, 110);
+        }
         return template;
+    }
+
+    private static Storyboard CheckboxCheckStoryboard()
+    {
+        var storyboard = new Storyboard();
+        var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.15 };
+        var opacity = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease };
+        Storyboard.SetTargetName(opacity, "Mark");
+        Storyboard.SetTargetProperty(opacity, new PropertyPath(UIElement.OpacityProperty));
+        storyboard.Children.Add(opacity);
+        foreach (var property in new[] { "(UIElement.RenderTransform).(ScaleTransform.ScaleX)", "(UIElement.RenderTransform).(ScaleTransform.ScaleY)" })
+        {
+            var scale = new DoubleAnimation(0.72, 1, TimeSpan.FromMilliseconds(170)) { EasingFunction = ease };
+            Storyboard.SetTargetName(scale, "Mark");
+            Storyboard.SetTargetProperty(scale, new PropertyPath(property));
+            storyboard.Children.Add(scale);
+        }
+        return storyboard;
+    }
+
+    private static Storyboard CheckboxUncheckStoryboard()
+    {
+        var storyboard = new Storyboard();
+        foreach (var property in new[] { "(UIElement.RenderTransform).(ScaleTransform.ScaleX)", "(UIElement.RenderTransform).(ScaleTransform.ScaleY)" })
+        {
+            var scale = new DoubleAnimation(1.05, 1, TimeSpan.FromMilliseconds(110))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            };
+            Storyboard.SetTargetName(scale, "Indicator");
+            Storyboard.SetTargetProperty(scale, new PropertyPath(property));
+            storyboard.Children.Add(scale);
+        }
+        return storyboard;
+    }
+
+    private static void AddScaleEvent(ControlTemplate template, RoutedEvent routedEvent, double x, double y, int milliseconds)
+    {
+        var storyboard = new Storyboard();
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        foreach (var (property, value) in new[]
+                 {
+                     ("(UIElement.RenderTransform).(ScaleTransform.ScaleX)", x),
+                     ("(UIElement.RenderTransform).(ScaleTransform.ScaleY)", y),
+                 })
+        {
+            var animation = new DoubleAnimation(value, TimeSpan.FromMilliseconds(milliseconds)) { EasingFunction = ease };
+            Storyboard.SetTargetName(animation, "Chrome");
+            Storyboard.SetTargetProperty(animation, new PropertyPath(property));
+            storyboard.Children.Add(animation);
+        }
+        var trigger = new EventTrigger(routedEvent);
+        trigger.Actions.Add(new BeginStoryboard { Storyboard = storyboard });
+        template.Triggers.Add(trigger);
     }
 
     private void UpdateOpacityPreview()
     {
-        var alpha = (byte)Math.Round(Math.Clamp(_opacitySlider.Value, 0.15, 1) * 255);
+        var alpha = (byte)Math.Round(Math.Clamp(_opacitySlider.Value, 0.10, 1) * 255);
         _opacityPreview.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(alpha, 250, 248, 242));
         _opacityValue.Text = $"{Math.Round(_opacitySlider.Value * 100)}%";
     }
@@ -1158,7 +1369,7 @@ public sealed class SettingsWindow : Window
         var modifiers = Keyboard.Modifiers;
         if (modifiers == ModifierKeys.None)
         {
-            _status.Text = "Add Ctrl, Shift, Alt, or Win to the shortcut.";
+            _status.Text = T("Add Ctrl, Shift, Alt, or Win to the shortcut.");
             return;
         }
         _modifiers = 0;
@@ -1168,13 +1379,13 @@ public sealed class SettingsWindow : Window
         if ((modifiers & ModifierKeys.Windows) != 0) _modifiers |= HotkeyDefaults.ModWin;
         _virtualKey = (uint)KeyInterop.VirtualKeyFromKey(key);
         _hotkeyField.Text = GlobalHotkeyService.Format(_modifiers, _virtualKey);
-        _status.Text = "Shortcut will be checked when you save.";
+        _status.Text = T("Shortcut will be checked when you save.");
     }
 
     private void SaveSettings()
     {
         if (_previewOnly) return;
-        if (_serviceBusy) { _status.Text = "Wait for the AI service check to finish."; return; }
+        if (_serviceBusy) { _status.Text = T("Wait for the AI service check to finish."); return; }
         _workingProfiles = FlushSelectedProfile(_workingProfiles);
         var defaultId = _workingDefaultServiceId;
         if (string.IsNullOrWhiteSpace(defaultId) || !_workingProfiles.Any(p => p.Id == defaultId))
@@ -1183,20 +1394,20 @@ public sealed class SettingsWindow : Window
         if (defaultProfile is null)
         {
             SelectPage("service", animate: true);
-            _status.Text = "Add an AI service before saving settings.";
+            _status.Text = T("Add an AI service before saving settings.");
             return;
         }
         var defaultDefinition = AiServiceCatalog.Get(defaultProfile.Provider);
         if (defaultDefinition.UsesEndpoint && (!Uri.TryCreate(defaultProfile.Endpoint, UriKind.Absolute, out var endpoint) || endpoint.Scheme is not ("http" or "https")))
         {
             SelectPage("service", animate: true);
-            _status.Text = "Enter a valid http or https endpoint for the default service.";
+            _status.Text = T("Enter a valid http or https endpoint for the default service.");
             return;
         }
-        if (string.IsNullOrWhiteSpace(defaultProfile.Model))
+        if (RequiresExplicitModel(defaultProfile) && string.IsNullOrWhiteSpace(defaultProfile.Model))
         {
             SelectPage("service", animate: true);
-            _status.Text = "Enter a model name for the default service.";
+            _status.Text = T("Enter a model name for the default service.");
             return;
         }
 
@@ -1214,10 +1425,11 @@ public sealed class SettingsWindow : Window
             LaunchAtStartup = _launchAtStartup.IsChecked == true,
             PlaySoundOnSuccess = _playSound.IsChecked == true,
             NotifyOnSuccess = _notifyOnSuccess.IsChecked == true,
-            FloaterOpacity = Math.Clamp(_opacitySlider.Value, 0.15, 1.0),
+            FloaterOpacity = Math.Clamp(_opacitySlider.Value, 0.10, 1.0),
             RequestTimeoutSeconds = SelectedComboInt(_timeout, 30),
             CustomPrompt = _customPrompt.Text.Trim(),
             DiagnosticLogging = _diagnosticLogging.IsChecked == true,
+            InterfaceLanguage = SelectedComboTag(_interfaceLanguagePicker, AppText.SystemLanguage),
         };
 
         string? saveFailure = null;
@@ -1241,10 +1453,11 @@ public sealed class SettingsWindow : Window
                 }
             }, out var error))
             {
-                _status.Text = saveFailure is null ? error : "Settings could not be saved. Previous settings and shortcut remain active.";
+                _status.Text = saveFailure is null ? T(error) : T("Settings could not be saved. Previous settings and shortcut remain active.");
                 return;
             }
 
+            var interfaceLanguageChanged = updated.InterfaceLanguage != _currentSettings.InterfaceLanguage;
             _currentSettings = updated;
             _workingDefaultServiceId = updated.DefaultServiceId;
             _workingProfiles = updated.AiServices.ToList();
@@ -1252,11 +1465,43 @@ public sealed class SettingsWindow : Window
             _onSaved(updated);
             _apiKey.Clear();
             ShowServiceProfile(_workingProfiles.FirstOrDefault(p => p.Id == _editingProfileId));
-            _status.Text = "Settings saved.";
+            _status.Text = interfaceLanguageChanged
+                ? T("Settings saved. Reopen Settings to apply the display language.")
+                : T("Settings saved.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException or System.Security.Cryptography.CryptographicException)
         {
-            _status.Text = "Settings could not be saved.";
+            _status.Text = T("Settings could not be saved.");
+        }
+    }
+
+    internal static bool RequiresExplicitModel(AiServiceProfile profile) =>
+        !string.Equals(profile.Provider, "codex", StringComparison.Ordinal);
+
+    private string T(string english, params object?[] args) => AppText.Get(english, _interfaceLanguage, args);
+
+    private sealed class GridLengthAnimation : AnimationTimeline
+    {
+        public static readonly DependencyProperty FromProperty = DependencyProperty.Register(
+            nameof(From), typeof(GridLength), typeof(GridLengthAnimation), new PropertyMetadata(new GridLength(0)));
+        public static readonly DependencyProperty ToProperty = DependencyProperty.Register(
+            nameof(To), typeof(GridLength), typeof(GridLengthAnimation), new PropertyMetadata(new GridLength(0)));
+        public static readonly DependencyProperty EasingFunctionProperty = DependencyProperty.Register(
+            nameof(EasingFunction), typeof(IEasingFunction), typeof(GridLengthAnimation));
+
+        public GridLength From { get => (GridLength)GetValue(FromProperty); set => SetValue(FromProperty, value); }
+        public GridLength To { get => (GridLength)GetValue(ToProperty); set => SetValue(ToProperty, value); }
+        public IEasingFunction? EasingFunction { get => (IEasingFunction?)GetValue(EasingFunctionProperty); set => SetValue(EasingFunctionProperty, value); }
+        public override Type TargetPropertyType => typeof(GridLength);
+        protected override Freezable CreateInstanceCore() => new GridLengthAnimation();
+
+        public override object GetCurrentValue(object defaultOriginValue, object defaultDestinationValue, AnimationClock animationClock)
+        {
+            var progress = animationClock.CurrentProgress ?? 1;
+            if (EasingFunction is not null) progress = EasingFunction.Ease(progress);
+            var start = From.IsAbsolute ? From.Value : ((GridLength)defaultOriginValue).Value;
+            var end = To.IsAbsolute ? To.Value : ((GridLength)defaultDestinationValue).Value;
+            return new GridLength(start + ((end - start) * progress));
         }
     }
 

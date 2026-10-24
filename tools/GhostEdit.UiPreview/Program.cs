@@ -14,6 +14,14 @@ internal static class Program
     {
         var capturePath = args.Length >= 2 && args[0] == "--capture" ? Path.GetFullPath(args[1]) : null;
         var capturePage = args.Length >= 4 && args[2] == "--page" ? args[3] : "general";
+        var languageIndex = Array.IndexOf(args, "--ui-language");
+        var interfaceLanguage = languageIndex >= 0 && languageIndex + 1 < args.Length ? args[languageIndex + 1] : "system";
+        var resultFixtureIndex = Array.IndexOf(args, "--result-fixture");
+        var resultFixturePath = resultFixtureIndex >= 0 && resultFixtureIndex + 1 < args.Length
+            ? Path.GetFullPath(args[resultFixtureIndex + 1])
+            : null;
+        var modelIndex = Array.IndexOf(args, "--codex-model");
+        var codexModel = modelIndex >= 0 && modelIndex + 1 < args.Length ? args[modelIndex + 1] : "";
         var previewDirectory = Path.Combine(Path.GetTempPath(), $"GhostEdit-UiPreview-{Guid.NewGuid():N}");
         Directory.CreateDirectory(previewDirectory);
 
@@ -27,6 +35,7 @@ internal static class Program
             PlaySoundOnSuccess = false,
             NotifyOnSuccess = false,
             DiagnosticLogging = false,
+            InterfaceLanguage = interfaceLanguage,
             AiServices =
             [
                 new AiServiceProfile
@@ -34,7 +43,7 @@ internal static class Program
                     Id = "ui-preview-codex",
                     Provider = "codex",
                     Name = "Codex CLI",
-                    Model = "",
+                    Model = codexModel,
                     Enabled = true,
                 },
             ],
@@ -45,7 +54,7 @@ internal static class Program
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         try
         {
-            app.Run(new PreviewWindow(settingsStore, hotkey, capturePath, capturePage));
+            app.Run(new PreviewWindow(settingsStore, hotkey, capturePath, capturePage, resultFixturePath));
         }
         finally
         {

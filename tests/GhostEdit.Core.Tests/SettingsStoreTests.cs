@@ -1,4 +1,7 @@
 using GhostEdit.App.Configuration;
+using GhostEdit.App.Views;
+using GhostEdit.App.Localization;
+using GhostEdit.Core.Configuration;
 
 namespace GhostEdit.Core.Tests;
 
@@ -75,7 +78,79 @@ public sealed class SettingsStoreTests
         var normalized = SettingsStore.Normalize(null);
         Assert.Equal("auto", normalized.TargetLanguage);
         Assert.Equal("default", normalized.TonePreset);
+        Assert.Equal(0.10, normalized.FloaterOpacity);
         Assert.Empty(normalized.AiServices);
+    }
+
+    [Theory]
+    [InlineData(0.10, 0.10)]
+    [InlineData(0.42, 0.42)]
+    [InlineData(0.05, 0.10)]
+    public void Normalize_UsesTenPercentFloorAndPreservesExplicitOpacity(double input, double expected)
+    {
+        Assert.Equal(expected, SettingsStore.Normalize(new UserSettings { FloaterOpacity = input }).FloaterOpacity);
+    }
+
+    [Theory]
+    [InlineData(0.10)]
+    [InlineData(0.42)]
+    public void SaveAndReload_PreservesTenPercentDefaultAndExistingExplicitOpacity(double opacity)
+    {
+        using var directory = new TemporaryDirectory();
+        var path = Path.Combine(directory.Path, "settings.json");
+        new SettingsStore(path).Save(new UserSettings { FloaterOpacity = opacity });
+
+        var reloaded = new SettingsStore(path).Load();
+
+        Assert.Equal(opacity, reloaded.FloaterOpacity);
+    }
+
+    [Fact]
+    public void SettingsSave_AllowsBlankCodexModelButRequiresModelsForHttpServices()
+    {
+        Assert.False(SettingsWindow.RequiresExplicitModel(new AiServiceProfile { Provider = "codex", Model = "" }));
+        Assert.True(SettingsWindow.RequiresExplicitModel(new AiServiceProfile { Provider = "deepseek", Model = "" }));
+        Assert.True(SettingsWindow.RequiresExplicitModel(new AiServiceProfile { Provider = "custom-openai", Model = "" }));
+    }
+
+    [Fact]
+    public void InterfaceLanguage_IsPersistedAndRemainsIndependentFromCorrectionLanguage()
+    {
+        using var directory = new TemporaryDirectory();
+        var path = Path.Combine(directory.Path, "settings.json");
+        new SettingsStore(path).Save(new UserSettings { InterfaceLanguage = AppText.SimplifiedChinese, TargetLanguage = "fr" });
+
+        var reloaded = new SettingsStore(path).Load();
+
+        Assert.Equal(AppText.SimplifiedChinese, reloaded.InterfaceLanguage);
+        Assert.Equal("fr", reloaded.TargetLanguage);
+        Assert.Equal("设置", AppText.Get("Settings", reloaded.InterfaceLanguage));
+        Assert.Equal("Untranslated fallback", AppText.Get("Untranslated fallback", reloaded.InterfaceLanguage));
+    }
+
+    [Fact]
+    public void InterfaceLanguage_UnknownValueFallsBackToSystemPreference()
+    {
+        Assert.Equal(AppText.SystemLanguage, SettingsStore.Normalize(new UserSettings { InterfaceLanguage = "fr" }).InterfaceLanguage);
+        Assert.True(AppText.IsSupported(AppText.SystemLanguage));
+        Assert.True(AppText.IsSupported(AppText.SimplifiedChinese));
+        Assert.True(AppText.IsSupported(AppText.English));
+    }
+
+    [Fact]
+    public void CorrectionErrorLocalization_TranslatesKnownAppMessagesAndPreservesUnknownProviderMessages()
+    {
+        Assert.Equal("修正请求超时。", AppText.LocalizeCorrectionError("The correction request timed out.", AppText.SimplifiedChinese));
+        Assert.Equal("The correction request timed out.", AppText.LocalizeCorrectionError("The correction request timed out.", AppText.English));
+        const string providerMessage = "Provider returned an unexpected response: sample";
+        Assert.Equal(providerMessage, AppText.LocalizeCorrectionError(providerMessage, AppText.SimplifiedChinese));
+    }
+
+    [Fact]
+    public void SelectionReadErrors_AreAvailableInChineseResources()
+    {
+        Assert.Equal("所选文字已不可用，请重新选择后重试。", AppText.Get("The selected text is no longer available. Select it again and retry.", AppText.SimplifiedChinese));
+        Assert.Equal("无法从此控件读取所选文字。", AppText.Get("The selected text could not be read from this control.", AppText.SimplifiedChinese));
     }
 
     [Fact]

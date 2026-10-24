@@ -1,5 +1,7 @@
 using System.Windows;
 using Microsoft.Web.WebView2.Core;
+using GhostEdit.App.Configuration;
+using GhostEdit.App.Localization;
 using WpfMessageBox = System.Windows.MessageBox;
 
 namespace GhostEdit.App;
@@ -13,11 +15,12 @@ public partial class App : System.Windows.Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        var interfaceLanguage = new SettingsStore().Load().InterfaceLanguage;
 
         _singleInstanceMutex = new Mutex(initiallyOwned: true, "Local\\GhostEdit.Windows.Singleton", out var createdNew);
         if (!createdNew)
         {
-            WpfMessageBox.Show("GhostEdit is already running in the notification area.", "GhostEdit", MessageBoxButton.OK, MessageBoxImage.Information);
+            WpfMessageBox.Show(AppText.Get("GhostEdit is already running in the notification area.", interfaceLanguage), "GhostEdit", MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
             return;
         }
@@ -29,8 +32,8 @@ public partial class App : System.Windows.Application
         catch (Exception)
         {
             WpfMessageBox.Show(
-                "GhostEdit requires the Microsoft Edge WebView2 Evergreen Runtime. Install it, then start GhostEdit again.",
-                "GhostEdit runtime required", MessageBoxButton.OK, MessageBoxImage.Error);
+                AppText.Get("GhostEdit requires the Microsoft Edge WebView2 Evergreen Runtime. Install it, then start GhostEdit again.", interfaceLanguage),
+                AppText.Get("GhostEdit runtime required", interfaceLanguage), MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown();
             return;
         }

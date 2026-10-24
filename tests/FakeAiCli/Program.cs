@@ -4,6 +4,7 @@ using System.Text;
 Console.InputEncoding = new UTF8Encoding(false);
 Console.OutputEncoding = new UTF8Encoding(false);
 var cliArgs = Environment.GetCommandLineArgs().Skip(1).ToArray();
+await File.WriteAllTextAsync(Path.Combine(AppContext.BaseDirectory, "fake.args.json"), JsonSerializer.Serialize(cliArgs));
 await File.WriteAllTextAsync(Path.Combine(AppContext.BaseDirectory, "fake.pid"), Environment.ProcessId.ToString());
 var input = await Console.In.ReadToEndAsync();
 await File.WriteAllTextAsync(Path.Combine(AppContext.BaseDirectory, "fake.stdin.json"), JsonSerializer.Serialize(input));
@@ -42,12 +43,16 @@ if (model == "malformed")
 var systemPromptPresent = cliArgs.Contains("SYSTEM_MARKER", StringComparer.Ordinal) ||
                           cliArgs.Any(arg => arg.Contains("SYSTEM_MARKER", StringComparison.Ordinal));
 var instructions = cliArgs.FirstOrDefault(arg => arg.StartsWith("model_instructions_file=", StringComparison.Ordinal));
+var systemPrompt = string.Join("\n", cliArgs);
 if (instructions is not null)
 {
     var fileName = instructions.Split('=', 2)[1].Trim('"', '\'');
-    try { systemPromptPresent = File.ReadAllText(Path.Combine(Environment.CurrentDirectory, fileName)).Contains("SYSTEM_MARKER", StringComparison.Ordinal); }
+    try { systemPrompt = File.ReadAllText(Path.Combine(Environment.CurrentDirectory, fileName)); }
     catch (IOException) { systemPromptPresent = false; }
 }
+await File.WriteAllTextAsync(Path.Combine(AppContext.BaseDirectory, "fake.system.txt"), systemPrompt);
+systemPromptPresent = systemPrompt.Contains("SYSTEM_MARKER", StringComparison.Ordinal) ||
+                      systemPrompt.Contains("Translate the text into French", StringComparison.Ordinal);
 var response = input.Contains("你好 👋 café", StringComparison.Ordinal) && systemPromptPresent
     ? "Matched Unicode input."
     : $"Input Unicode={input.Contains("你好 👋 café", StringComparison.Ordinal)}; system prompt={systemPromptPresent}.";

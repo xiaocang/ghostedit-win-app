@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -26,13 +27,15 @@ internal sealed class PreviewWindow : Window
     private System.Drawing.Icon? _previewTrayIcon;
     private readonly string? _capturePath;
     private readonly string _capturePage;
+    private readonly string? _resultFixturePath;
 
-    public PreviewWindow(SettingsStore store, GlobalHotkeyService hotkey, string? capturePath = null, string capturePage = "general")
+    public PreviewWindow(SettingsStore store, GlobalHotkeyService hotkey, string? capturePath = null, string capturePage = "general", string? resultFixturePath = null)
     {
         _store = store;
         _hotkey = hotkey;
         _capturePath = capturePath;
         _capturePage = capturePage;
+        _resultFixturePath = resultFixturePath;
         Title = "GhostEdit — Developer UI Preview";
         Width = 560;
         Height = 640;
@@ -57,6 +60,34 @@ internal sealed class PreviewWindow : Window
             Foreground = new SolidColorBrush(Color.FromRgb(100, 103, 113)),
         });
 
+        var languageRow = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 0, 0, 14) };
+        languageRow.Children.Add(new TextBlock
+        {
+            Text = "Preview interface language",
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 10, 0),
+        });
+        var languagePicker = new System.Windows.Controls.ComboBox { Width = 145, Height = 32, Margin = new Thickness(0, 0, 8, 0) };
+        languagePicker.Items.Add(new ComboBoxItem { Content = "System", Tag = "system" });
+        languagePicker.Items.Add(new ComboBoxItem { Content = "简体中文", Tag = "zh-CN" });
+        languagePicker.Items.Add(new ComboBoxItem { Content = "English", Tag = "en" });
+        var previewLanguage = _store.Load().InterfaceLanguage;
+        languagePicker.SelectedIndex = previewLanguage switch { "zh-CN" => 1, "en" => 2, _ => 0 };
+        languageRow.Children.Add(languagePicker);
+        var applyLanguage = new Button { Content = "Apply and reopen Settings", Height = 32 };
+        applyLanguage.Click += (_, _) =>
+        {
+            var selected = (languagePicker.SelectedItem as ComboBoxItem)?.Tag as string ?? "system";
+            _store.Save(_store.Load() with { InterfaceLanguage = selected });
+            _settingsWindow?.Close();
+            _settingsWindow = null;
+            OpenSettings();
+            _trayMenuPreview?.Dispose();
+            _trayMenuPreview = null;
+        };
+        languageRow.Children.Add(applyLanguage);
+        root.Children.Add(languageRow);
+
         var settings = new Button { Content = "Open Settings window", Height = 42, Margin = new Thickness(0, 0, 0, 12) };
         settings.Click += (_, _) => OpenSettings();
         root.Children.Add(settings);
@@ -71,7 +102,19 @@ internal sealed class PreviewWindow : Window
         root.Children.Add(StateButton("No changes", ShowUnchanged));
         root.Children.Add(StateButton("Corrected text and diff", ShowEdited));
         root.Children.Add(StateButton("Long multi-line diff", ShowLongEdited));
+        root.Children.Add(StateButton("Word boundaries and long token", ShowWordBoundaryEdited));
         root.Children.Add(StateButton("Failure", ShowError));
+        if (_resultFixturePath is not null && File.Exists(_resultFixturePath))
+        {
+            root.Children.Add(new TextBlock
+            {
+                Text = "Verified local Codex CLI result · gpt-6-luna · synthetic text · no request sent by preview",
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 4, 0, 6),
+                Foreground = new SolidColorBrush(Color.FromRgb(75, 86, 110)),
+            });
+            root.Children.Add(StateButton("Load verified gpt-6-luna correction", ShowRealCorrectionFixture));
+        }
         var trayMenuButton = new Button { Content = "Show tray menu preview", Height = 38, Margin = new Thickness(0, 0, 0, 7) };
         trayMenuButton.Click += (_, _) => ShowTrayMenuPreview(trayMenuButton);
         root.Children.Add(trayMenuButton);
@@ -145,7 +188,8 @@ internal sealed class PreviewWindow : Window
     private CorrectionFloater NewFloater()
     {
         _floater?.Close();
-        var floater = new CorrectionFloater(0.42);
+        var settings = _store.Load();
+        var floater = new CorrectionFloater(settings.FloaterOpacity, settings.InterfaceLanguage);
         _floater = floater;
         floater.Closed += (_, _) =>
         {
@@ -179,7 +223,8 @@ internal sealed class PreviewWindow : Window
                 _previewTrayIcon,
                 () => OpenSettings(),
                 Close,
-                dark: false);
+                dark: false,
+                interfaceLanguage: _store.Load().InterfaceLanguage);
         }
 
         var screenPoint = anchor.PointToScreen(new Point(0, anchor.ActualHeight));
@@ -208,9 +253,55 @@ internal sealed class PreviewWindow : Window
         floater.ShowEdited(corrected, TextDiff.Create(original, corrected));
     }
 
+    private void ShowWordBoundaryEdited()
+    {
+        var longToken = "https://example.test/" + new string('x', 180);
+        var original = $"A narrow line wraps ordinary English words at spaces.\nThe correciton must keep this entire word together across colored diff spans.\nLong token: {longToken}";
+        var corrected = $"A narrow line wraps ordinary English words at spaces.\nThe correction must keep this entire word together across colored diff spans.\nLong token: {longToken}";
+        var floater = NewFloater();
+        floater.ShowEdited(corrected, TextDiff.Create(original, corrected));
+    }
+
     private void ShowError()
     {
         var floater = NewFloater();
         floater.ShowError("Synthetic preview error. No request was sent.");
     }
+
+    private void ShowRealCorrectionFixture()
+    {
+        if (_resultFixturePath is null || !File.Exists(_resultFixturePath)) return;
+        try
+        {
+            var fixture = JsonSerializer.Deserialize<RealCorrectionFixture>(
+                File.ReadAllText(_resultFixturePath),
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (fixture is null
+                || !string.Equals(fixture.Model, "gpt-6-luna", StringComparison.Ordinal)
+                || !fixture.Source.StartsWith("GhostEdit.Core EasyDictProviderFactory + CorrectionWorkflow; local Codex CLI; real model response", StringComparison.Ordinal)
+                || string.IsNullOrWhiteSpace(fixture.SyntheticInput)
+                || string.IsNullOrWhiteSpace(fixture.CorrectedOutput))
+                return;
+
+            var floater = NewFloater();
+            floater.ShowEdited(fixture.CorrectedOutput, TextDiff.Create(fixture.SyntheticInput, fixture.CorrectedOutput));
+        }
+        catch (IOException)
+        {
+            ShowError();
+        }
+        catch (JsonException)
+        {
+            ShowError();
+        }
+    }
+
+    private sealed record RealCorrectionFixture(
+        string Source,
+        string Model,
+        string TargetLanguage,
+        string SyntheticInput,
+        string CorrectedOutput,
+        bool Unchanged,
+        DateTimeOffset CreatedUtc);
 }
