@@ -1,0 +1,151 @@
+name: GhostEdit Build and Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: Version label used for local verification builds (for example v1.2.3-manual)
+        required: true
+        type: string
+        default: v0.1.0-manual
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghostedit-release-${{ github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Validate version
+    runs-on: windows-2022
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - name: Checkout without persisted credentials
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve version from event input
+        shell: pwsh
+        env:
+          VERSION_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.version_tag || github.ref_name }}
+        run: |
+          Import-Module ./scripts/GhostEdit.Build.psm1 -Force
+          try { $releaseVersion = Resolve-GhostEditVersion -Tag $env:VERSION_TAG }
+          catch { Write-Error $_; exit 1 }
+          "tag=$($releaseVersion.Tag)" >> $env:GITHUB_OUTPUT
+          "version=$($releaseVersion.Version)" >> $env:GITHUB_OUTPUT
+          "prerelease=$($releaseVersion.IsPrerelease.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+
+  regression:
+    name: Required regression gate
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  package:
+    name: Build and verify portable and Store upload artifacts
+    needs: [prepare, regression]
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    env:
+      VERSION_TAG: ${{ needs.prepare.outputs.tag }}
+      IDENTITY_MODE: ${{ github.event_name == 'push' && 'Store' || 'Development' }}
+      GHOSTEDIT_STORE_IDENTITY_NAME: ${{ vars.GHOSTEDIT_STORE_IDENTITY_NAME }}
+      GHOSTEDIT_STORE_PUBLISHER: ${{ vars.GHOSTEDIT_STORE_PUBLISHER }}
+      GHOSTEDIT_STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.GHOSTEDIT_STORE_PUBLISHER_DISPLAY_NAME }}
+    steps:
+      - name: Checkout without persisted credentials
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up pinned .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build release artifacts
+        shell: pwsh
+        run: |
+          ./scripts/Publish-GhostEditArtifacts.ps1 `
+            -VersionTag $env:VERSION_TAG `
+            -OutputDirectory .artifacts/release `
+            -IdentityMode $env:IDENTITY_MODE
+
+      - name: Upload portable release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: ghostedit-portable-${{ needs.prepare.outputs.tag }}
+          path: |
+            .artifacts/release/*-portable.zip
+            .artifacts/release/*-portable.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Store MSIXUpload separately
+        uses: actions/upload-artifact@v4
+        with:
+          name: ghostedit-msixupload-${{ github.event_name == 'push' && 'store' || 'development' }}-${{ needs.prepare.outputs.tag }}
+          path: |
+            .artifacts/release/*.msixupload
+            .artifacts/release/*-msixupload.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publish GitHub Release
+    if: github.event_name == 'push'
+    needs: [prepare, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified portable files
+        uses: actions/download-artifact@v4
+        with:
+          name: ghostedit-portable-${{ needs.prepare.outputs.tag }}
+          path: release-assets
+
+      - name: Verify required release assets exist
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(release-assets/*)
+          if [[ ${#files[@]} -ne 2 ]]; then
+            echo "Expected exactly the portable ZIP and checksum manifest; found ${#files[@]} files." >&2
+            exit 1
+          fi
+          zip_count=0
+          checksum_count=0
+          for file in "${files[@]}"; do
+            case "$file" in
+              *-portable.zip) zip_count=$((zip_count + 1)) ;;
+              *-portable.sha256) checksum_count=$((checksum_count + 1)) ;;
+              *) echo "Unexpected release asset: $file" >&2; exit 1 ;;
+            esac
+          done
+          [[ $zip_count -eq 1 && $checksum_count -eq 1 ]]
+          (cd release-assets && sha256sum --check ./*-portable.sha256)
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: GhostEdit ${{ needs.prepare.outputs.version }}
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            release-assets/*-portable.zip
+            release-assets/*-portable.sha256

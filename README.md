@@ -48,7 +48,7 @@ Build a portable x64 test package (application and runtime files, third-party no
 .\scripts\Build-TestPackage.ps1
 ```
 
-The output is `.artifacts\GhostEdit-win-x64.zip`. The reviewed package is 80,277,702 bytes with SHA-256 `6A2CFEE46FD4F804165D839D2AC733A8CA313FC66A049D9EE31386EBEF0EE710`. Extract it to any writable folder and run `GhostEdit.App.exe`. Microsoft Edge WebView2 Evergreen Runtime must be installed. Settings are stored under `%APPDATA%\GhostEdit`; the package contains no user configuration or API keys. See [docs/DELIVERY.md](docs/DELIVERY.md) for the verified package contents and manual acceptance limits.
+The output is `.artifacts\GhostEdit-win-x64.zip`. The reviewed package is 80,277,613 bytes with SHA-256 `DD8387B23E8A11B3D2E73E1D22C79B7060BB4A38C5C81F005B514B6FA42504A6`. Extract it to any writable folder and run `GhostEdit.App.exe`. Microsoft Edge WebView2 Evergreen Runtime must be installed. Settings are stored under `%APPDATA%\GhostEdit`; the package contains no user configuration or API keys. See [docs/DELIVERY.md](docs/DELIVERY.md) for the verified package contents and manual acceptance limits.
 
 ### Developer UI preview
 
@@ -73,6 +73,14 @@ Use a local text editor and a test provider you are authorized to use. Do not pu
 7. Verify startup, sound, notification, shortcut conflict rollback, and diagnostic logging if needed. Diagnostics should contain timestamps and fixed event codes only.
 
 If no authorized provider account is available, leave online verification pending. Windows runtime visual and pointer checks are not claimed as passed; compare the candidate against the items in [docs/M2_VISUAL_QA.md](docs/M2_VISUAL_QA.md) and report any issues to the M2 reviewer.
+
+## CI and release artifacts
+
+Windows CI runs the locked Release build and all offline tests. For local
+reproduction of the portable ZIP and MSIXUpload packaging, or GitHub tag release
+configuration, see [docs/CI.md](docs/CI.md). The Store upload requires the exact
+GhostEdit package identity assigned in Partner Center; a development-identity
+package is for structural validation only.
 
 ## Configuration and logs
 
