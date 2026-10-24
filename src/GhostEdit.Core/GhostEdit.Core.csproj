@@ -1,0 +1,15 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ThirdParty\EasyDict\Easydict.TranslationService\Easydict.TranslationService.csproj" />
+    <ProjectReference Include="..\ThirdParty\EasyDict\Easydict.Llm.Streaming\Easydict.Llm.Streaming.csproj" />
+  </ItemGroup>
+
+</Project>

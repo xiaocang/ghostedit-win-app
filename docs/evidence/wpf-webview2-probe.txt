@@ -1,0 +1,4 @@
+Foreground before: 0xDB0DBA '[foreground application title redacted]'
+Foreground after show: 0xDB0DBA '[foreground application title redacted]'
+Floater bounds (DIP): 460,316 450x124
+Scale: 2x2

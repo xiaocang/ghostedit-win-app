@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net8.0": {
+      "System.Text.Json": {
+        "type": "Direct",
+        "requested": "[9.0.21, )",
+        "resolved": "9.0.21",
+        "contentHash": "VrYLYCFG9bkv2fW2JrZI5OKjDSthyuJb72xFH4FgkYNZ2llcBo+4UqQk0TzT0KEuKvtjWd9a0xKHgPhsu7CE6w==",
+        "dependencies": {
+          "System.IO.Pipelines": "9.0.21",
+          "System.Text.Encodings.Web": "9.0.21"
+        }
+      },
+      "System.IO.Pipelines": {
+        "type": "Transitive",
+        "resolved": "9.0.21",
+        "contentHash": "es9iUEm7heglseHBypXJ7+n/US1GZ3xsr+pYVAdKqOHj9l58EzPPy15dJUvpLv3ILK0LmWjhiYcBzgzK7495xQ=="
+      },
+      "System.Text.Encodings.Web": {
+        "type": "Transitive",
+        "resolved": "9.0.21",
+        "contentHash": "SJpOLT2+kRCVg7hHEovH44luTY7JbbDsYH9Wyx3gucFuXPKqejXFto6b/rJEviE1nM0xrJKuW4lMm9tmgSb3nA=="
+      }
+    },
+    "net8.0/win-x64": {
+      "System.Text.Encodings.Web": {
+        "type": "Transitive",
+        "resolved": "9.0.21",
+        "contentHash": "SJpOLT2+kRCVg7hHEovH44luTY7JbbDsYH9Wyx3gucFuXPKqejXFto6b/rJEviE1nM0xrJKuW4lMm9tmgSb3nA=="
+      }
+    }
+  }
+}

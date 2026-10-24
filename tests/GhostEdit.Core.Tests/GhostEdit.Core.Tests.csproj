@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
+    <PackageReference Include="xunit" Version="2.5.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.5.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\GhostEdit.Core\GhostEdit.Core.csproj" />
+    <ProjectReference Include="..\..\src\GhostEdit.App\GhostEdit.App.csproj" />
+    <ProjectReference Include="..\FakeAiCli\FakeAiCli.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <Target Name="CopyFakeAiCli" AfterTargets="Build">
+    <MakeDir Directories="$(OutDir)Fake CLI" />
+    <Copy SourceFiles="..\FakeAiCli\bin\$(Configuration)\net8.0\$(RuntimeIdentifier)\FakeAiCli.exe;..\FakeAiCli\bin\$(Configuration)\net8.0\$(RuntimeIdentifier)\FakeAiCli.dll;..\FakeAiCli\bin\$(Configuration)\net8.0\$(RuntimeIdentifier)\FakeAiCli.runtimeconfig.json"
+          DestinationFolder="$(OutDir)Fake CLI" />
+  </Target>
+
+</Project>
