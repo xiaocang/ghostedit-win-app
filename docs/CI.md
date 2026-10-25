@@ -1,97 +1,122 @@
-# Windows CI and release
+# Windows CI and Inno / WinGet release
 
-The workflows target Windows x64 and use the SDK pinned in `global.json`.
-`.github/workflows/ci.yml` runs for pull requests and pushes to `master`, and can
-also be started manually. It performs a locked restore, Release solution build,
-and all offline tests. API credentials, user settings, desktop input, and live AI
-requests are not used. TRX results are uploaded even when a build or test fails;
-the gate also rejects missing results and zero executed tests.
+The active public distribution is an unsigned per-user x64 Inno Setup installer.
+The old Store/MSIX workflow is disabled and removed from active release jobs.
+The portable ZIP script remains a local test helper and is not a release asset.
 
-`.github/workflows/release.yml` can be run manually to build artifacts under a
-clearly marked development package identity. Manual runs never create a GitHub
-Release. A pushed `vMAJOR.MINOR.PATCH` tag, optionally followed by a SemVer
-prerelease suffix such as `-rc.1`, first runs the same regression workflow. It
-then builds and verifies all artifacts. Only after both succeed does the final
-job create the GitHub Release. Stable tags create a regular release; tags with a
-prerelease suffix create a prerelease. Windows package numeric components must
-fit the 0–65535 AppX version range.
+## Regression and workflow behavior
 
-## Outputs
+`.github/workflows/ci.yml` runs locked Release restore/build, offline tests, TRX
+failure/empty-result checks and packaging-contract assertions on pull requests,
+master pushes, and manual runs. No credentials, user settings, desktop input or
+live AI requests are used.
 
-- `GhostEdit-win-x64-vX.Y.Z-portable.zip`: self-contained x64 app, third-party
-  notices, license texts, and corresponding EasyDict source. It omits PDBs,
-  tests, UI preview, credentials and user settings. Settings continue to live
-  under `%APPDATA%\GhostEdit`; WebView2 Evergreen Runtime remains a prerequisite.
-- `GhostEdit-win-x64-vX.Y.Z.msixupload`: a ZIP-format Store upload container
-  holding a real unsigned x64 `.msix` and `GhostEdit.appxsym` with the PDB from
-  that same publish. MakeAppx packs and semantically validates the package by
-  reopening it with `unpack`; the build also checks the manifest, executable,
-  logo files, symbols and nested archive hashes.
-- Each output has a separate SHA-256 manifest. The public GitHub Release contains
-  only the portable ZIP and its checksum. The symbol-bearing `.msixupload` is a
-  separate Actions artifact and is not published as a public release asset.
+`.github/workflows/release.yml` accepts strict `vMAJOR.MINOR.PATCH` tags with an
+optional SemVer prerelease suffix, or a manual version label. Both paths run the
+same regression gate, download and verify the pinned Inno Setup 6.7.3 NuGet
+compiler package, extract it on the disposable Windows hosted runner, build the
+versioned setup EXE and SHA256, and upload those two artifacts.
+Manual runs never publish. A tag creates a GitHub Release only after exact asset
+and checksum verification. Stable tags can optionally submit an update to
+WinGet after the release succeeds; prereleases never do. Only the release job
+has `contents: write`.
 
-Local reproduction from the repository root (Windows with .NET 8 and Windows
-SDK packaging tools installed):
+The installer uses a fixed GhostEdit AppId, x64 installation mode, Windows 10
+build 19041 minimum, and a per-user default directory under
+`%LOCALAPPDATA%\Programs\GhostEdit`. Silent install skips the post-install
+launch. Silent uninstall does not reboot, force-close GhostEdit, or delete
+`%APPDATA%\GhostEdit` settings or protected keys. The installer is unsigned;
+Windows may show its normal download/security prompts.
+
+## Local installer build
+
+Requirements: Windows, .NET SDK 8.0.416 from `global.json`, and Inno Setup 6.7.3.
+The script discovers `ISCC.exe` through `INNO_SETUP_ISCC`, the usual Inno Setup
+installation paths, or `PATH`. It reports a clear prerequisite error and never
+installs software automatically. Set `GHOSTEDIT_PUBLISHER` only after the owner
+has chosen the actual publisher label; an empty value does not block a local
+installer build.
 
 ```powershell
 dotnet restore GhostEdit.sln --locked-mode
 dotnet build GhostEdit.sln --configuration Release --no-restore
-dotnet test GhostEdit.sln --configuration Release --no-build
-.\scripts\Test-CiPackaging.ps1
-.\scripts\Publish-GhostEditArtifacts.ps1 `
-  -VersionTag v0.1.0-manual `
-  -OutputDirectory .artifacts\release `
-  -IdentityMode Development
+dotnet test GhostEdit.sln --configuration Release --no-build --no-restore
+./scripts/Test-CiPackaging.ps1
+./scripts/Build-GhostEditInstaller.ps1 -VersionTag v1.2.3 -OutputDirectory .artifacts/release
 ```
 
-The development identity (`GhostEdit.Windows.Development`, publisher `CN=GhostEdit
-Development`) exists only to build and inspect the package. It is unsigned, cannot
-be installed as a Store package, and must never be described as Store-ready. To
-build a Store-identity upload, supply the exact identity assigned to this app in
-Partner Center as repository **variables**:
+The build creates `.artifacts/release/GhostEdit-v1.2.3-x64-setup.exe` and a
+matching `.sha256` manifest. It publishes a self-contained Release x64 payload,
+then adds `THIRD_PARTY_NOTICES.md`, both license texts and the corresponding
+vendored EasyDict source. PDBs, test projects, preview tools, settings and
+credentials are excluded. It does not require Windows SDK MakeAppx. Outputs and
+staging are constrained to `.artifacts` and reparse points are rejected.
 
-- `GHOSTEDIT_STORE_IDENTITY_NAME`
-- `GHOSTEDIT_STORE_PUBLISHER`
-- `GHOSTEDIT_STORE_PUBLISHER_DISPLAY_NAME`
+The candidate compiled locally with the NuGet-signature-verified Inno Setup
+6.7.3 compiler archive. Its payload is checked before compilation and its
+Authenticode signature is required to be `NotSigned`. I did not install or
+uninstall the candidate on the owner's working PC. Hosted CI compiles and runs
+silent install, same-version reinstall, and uninstall only on a disposable
+runner; that does not verify an older-to-newer version upgrade. Local lifecycle
+testing is blocked unless the caller explicitly passes
+`-AllowLocalDisposableRunner`, and should only run in a disposable account or
+VM. The repository has no Git remote configured, so hosted workflow runs, tag
+release, public download URLs and WinGet submission remain unverified.
 
-The tag workflow uses `IdentityMode=Store`; a missing or malformed value fails
-the packaging job before any GitHub Release is created. It does not sign,
-install, or submit the upload to Partner Center. Store acceptance and
-certification remain a separate owner action.
+## WinGet onboarding and updates
 
-When the repository is connected to GitHub, create a version tag only after the
-intended commit is reviewed, then push that tag to start CI and release jobs.
-This checkout currently has no Git remote configured, so no hosted Actions run,
-tag push, or online release has been performed here.
+The installer is compatible with `InstallerType: inno`, x64 and user scope. Its
+WinGet ProductCode is the Inno uninstall registry key derived from the fixed
+AppId: `{F4D0D32A-4A5B-48AB-9A87-C5DCAC3B25A1}_is1`. The manifest generator
+takes the real versioned setup file and computes its SHA256; the package identifier, publisher,
+license and immutable HTTPS URLs must come from the owner. It refuses prerelease
+versions and never submits anything.
 
-## Packaging runtime review
+Once those values are known, generate a local review-only three-file manifest
+sample from the actual release asset:
 
-The package manifest declares `Windows.Desktop`, minimum build 19041, x64, the
-`GhostEdit.App.exe` full-trust entry point, and `runFullTrust`. The portable ZIP
-and MSIX use the same Release publish. Package construction and MakeAppx
-validation do not install or launch the MSIX. In particular, packaged startup
-registration has not been runtime-tested: `Launch at sign-in` currently writes
-the current-user Run registry key, and the MSIX does not declare a Windows
-startup task. The Windows SDK package check is not a Store certification run.
+```powershell
+./scripts/New-GhostEditWinGetManifest.ps1 `
+  -VersionTag v1.2.3 `
+  -InstallerPath .artifacts/release/GhostEdit-v1.2.3-x64-setup.exe `
+  -InstallerUrl '<owner-confirmed immutable HTTPS release URL>' `
+  -PackageIdentifier '<registered dotted PackageIdentifier>' `
+  -Publisher '<owner-confirmed publisher>' `
+  -PackageUrl '<owner-confirmed project URL>' `
+  -License '<confirmed product license>' `
+  -LicenseUrl '<owner-confirmed license URL>'
+```
 
-## Local validation on 2026-10-25
+The output under `.artifacts/winget-manifest-sample` is explicitly a local
+verification sample and is not submitted. Run `winget validate` on that folder
+when the Windows Package Manager client is available. Before first publication,
+the owner must choose/register the package identity, confirm publisher/license
+metadata and public immutable release URL, review the generated manifests, and
+submit the first version through the WinGet community repository's onboarding
+process. The automated `winget-releaser` path only updates an already-existing
+package; it cannot bootstrap the first listing.
 
-The C1 Release build and offline regression run passed locally: 67/67 tests.
-All 29 packaging, version, identity, output-path and TRX-guard assertions passed.
-The development-identity build under `.artifacts/ci-local` produced:
+After first listing, optional stable-release update submission is disabled by
+default. To enable it, configure repository variable
+`GHOSTEDIT_WINGET_PUBLISH_ENABLED=true`, set
+`GHOSTEDIT_WINGET_PACKAGE_IDENTIFIER` to the registered identifier, and add
+`WINGET_TOKEN` as a repository secret. The EasyDict-referenced WinGet Releaser
+action requires a classic GitHub PAT with `public_repo` scope and a fork of
+`microsoft/winget-pkgs` owned by the repository account; configure it only after
+the package exists in the community catalog. Missing identifier or token skips
+only the WinGet update and writes setup instructions to the workflow summary; it does
+not fail the already-published installer release. Never put the token in a
+workflow variable, source file, command line, or manifest.
 
-- Portable ZIP: 80,280,731 bytes, SHA-256
-  `6B01F8494271A4C5DC7DC2DC0FAE0D2A124F3ABFE720F172CFDC1DABDCE12993`.
-- Unsigned x64 MSIX: 79,142,382 bytes, SHA-256
-  `4F079450217DE3B5F31E468220A85B6E30F9E44E1F96134022C9E60DE6E0AE20`.
-- Development-identity MSIXUpload: 78,556,893 bytes, SHA-256
-  `A5CEADB831220F9AD6F95182CE8691513BA227C836816067795E3BCF051ED640`.
+## Current identity and release limits
 
-The portable archive had 630 entries and no PDBs. The MSIX had 628 entries,
-including its manifest, executable, third-party notices, both license texts and
-vendored EasyDict sources. MakeAppx packed and reopened the package; the upload
-archive contained only that MSIX and `GhostEdit.appxsym`, with the x64 PDB hash
-matching the same publish. This was local packaging evidence only: no GitHub
-remote/hosted workflow, pushed tag, public release, MSIX installation, or Store
-submission was performed. The development identity is not Store-ready.
+No public repository URL, registered WinGet PackageIdentifier, publisher,
+product license declaration, or release URL has been supplied. Therefore this
+checkout contains no fake production manifest values, and no WinGet package or
+submission is claimed. The `AppPublisher` field is left empty unless the owner
+sets `GHOSTEDIT_PUBLISHER`; the owner should configure that value before a public
+release so Add/Remove Programs and the WinGet locale manifest agree.
+
+The installer setup executable itself is unsigned. No code-signing identity or
+certificate is configured. Existing `scripts/Build-TestPackage.ps1` remains
+available for local portable-package checks only.

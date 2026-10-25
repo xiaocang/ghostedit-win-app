@@ -15,82 +15,40 @@ function Resolve-GhostEditVersion {
 
     $partStrings = @($match.Groups['major'].Value, $match.Groups['minor'].Value, $match.Groups['patch'].Value)
     if ($partStrings | Where-Object { $_.Length -gt 5 -or [int]$_ -gt 65535 }) {
-        throw "Version tag '$Tag' exceeds the Windows package version limit (each numeric component must be 0–65535)."
+        throw "Version tag '$Tag' exceeds the Windows version limit (each numeric component must be 0–65535)."
     }
     $parts = @($partStrings | ForEach-Object { [int]::Parse($_, [Globalization.CultureInfo]::InvariantCulture) })
 
-    $baseVersion = "$($parts[0]).$($parts[1]).$($parts[2])"
     [pscustomobject]@{
         Tag = $Tag
         Version = $Tag.Substring(1)
-        BaseVersion = $baseVersion
-        PackageVersion = "$baseVersion.0"
+        BaseVersion = "$($parts[0]).$($parts[1]).$($parts[2])"
         IsPrerelease = $match.Groups['pre'].Success
     }
 }
 
-function Resolve-GhostEditPackageIdentity {
+function Find-GhostEditIscc {
     [CmdletBinding()]
-    param(
-        [Parameter(Mandatory)]
-        [ValidateSet('Development', 'Store')]
-        [string] $Mode,
-        [string] $Name,
-        [string] $Publisher,
-        [string] $PublisherDisplayName
-    )
+    param([string] $IsccPath)
 
-    if ($Mode -eq 'Development') {
-        return [pscustomobject]@{
-            Name = 'GhostEdit.Windows.Development'
-            Publisher = 'CN=GhostEdit Development'
-            PublisherDisplayName = 'GhostEdit Development (unsigned, local validation only)'
-            IsStoreIdentity = $false
+    $candidates = [Collections.Generic.List[string]]::new()
+    if (-not [string]::IsNullOrWhiteSpace($IsccPath)) { $candidates.Add($IsccPath) }
+    if (-not [string]::IsNullOrWhiteSpace($env:INNO_SETUP_ISCC)) { $candidates.Add($env:INNO_SETUP_ISCC) }
+    if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) {
+        $candidates.Add((Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'))
+    }
+    if (-not [string]::IsNullOrWhiteSpace(${env:ProgramFiles(x86)})) {
+        $candidates.Add((Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'))
+    }
+    $command = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+    if ($null -ne $command) { $candidates.Add($command.Source) }
+
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            return (Resolve-Path -LiteralPath $candidate).Path
         }
     }
-
-    $missing = @()
-    if ([string]::IsNullOrWhiteSpace($Name)) { $missing += 'GHOSTEDIT_STORE_IDENTITY_NAME' }
-    if ([string]::IsNullOrWhiteSpace($Publisher)) { $missing += 'GHOSTEDIT_STORE_PUBLISHER' }
-    if ([string]::IsNullOrWhiteSpace($PublisherDisplayName)) { $missing += 'GHOSTEDIT_STORE_PUBLISHER_DISPLAY_NAME' }
-    if ($missing.Count -gt 0) {
-        throw "Store package identity is incomplete. Configure: $($missing -join ', '). No Store upload was created."
-    }
-    if ($Name -notmatch '^[A-Za-z0-9.-]{3,50}$') {
-        throw 'Store identity Name must contain 3–50 letters, digits, dots, or hyphens.'
-    }
-    if ($Publisher -notmatch '^CN=.+$') {
-        throw 'Store Publisher must match the Publisher value assigned to this app in Partner Center (for example, CN=...).'
-    }
-
-    [pscustomobject]@{
-        Name = $Name
-        Publisher = $Publisher
-        PublisherDisplayName = $PublisherDisplayName
-        IsStoreIdentity = $true
-    }
+    throw "Inno Setup 6 compiler (ISCC.exe) was not found. Install Inno Setup 6 or pass -IsccPath / set INNO_SETUP_ISCC; no software was installed automatically."
 }
 
-function Find-GhostEditMakeAppx {
-    [CmdletBinding()]
-    param([string] $WindowsKitsRoot)
-
-    if ([string]::IsNullOrWhiteSpace($WindowsKitsRoot)) {
-        $WindowsKitsRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
-    }
-    if (-not (Test-Path -LiteralPath $WindowsKitsRoot -PathType Container)) {
-        throw "Windows SDK MakeAppx was not found. Install the Windows 10/11 SDK or provide -WindowsKitsRoot. Checked: $WindowsKitsRoot"
-    }
-
-    $candidates = @(Get-ChildItem -LiteralPath $WindowsKitsRoot -Directory -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match '^10\.' } |
-        Sort-Object { try { [version]$_.Name } catch { [version]'0.0' } } -Descending |
-        ForEach-Object { Join-Path $_.FullName 'x64\makeappx.exe' } |
-        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
-    if ($candidates.Count -eq 0) {
-        throw "Windows SDK MakeAppx was not found under '$WindowsKitsRoot'. Install the Windows SDK with x64 packaging tools."
-    }
-    $candidates[0]
-}
-
-Export-ModuleMember -Function Resolve-GhostEditVersion, Resolve-GhostEditPackageIdentity, Find-GhostEditMakeAppx
+Export-ModuleMember -Function Resolve-GhostEditVersion, Find-GhostEditIscc

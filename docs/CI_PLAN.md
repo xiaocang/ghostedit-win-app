@@ -1,5 +1,9 @@
 # Windows CI and release plan
 
+> Superseded for active distribution by `docs/INNO_WINGET_PLAN.md` following
+> wukra's 96faad0e instruction. Store/MSIX is now disabled; Store identity and
+> successful MSIX packaging must no longer gate the active tag release.
+
 Source: wukra's request d9953850 in #ghostedit-app:4e8e57df (2026-10-25).
 Implementation: z-coding, task #15. Planning/review: z-master, task #14.
 

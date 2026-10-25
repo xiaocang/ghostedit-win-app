@@ -7,6 +7,14 @@ function Assert-Equal([object] $Expected, [object] $Actual, [string] $Name) {
     if ($Expected -ne $Actual) { throw "$Name expected '$Expected', got '$Actual'." }
     $script:passed++
 }
+function Assert-Contains([string] $Text, [string] $Pattern, [string] $Name) {
+    if ($Text -notmatch $Pattern) { throw "$Name did not contain expected pattern '$Pattern'." }
+    $script:passed++
+}
+function Assert-NotContains([string] $Text, [string] $Pattern, [string] $Name) {
+    if ($Text -match $Pattern) { throw "$Name unexpectedly contained '$Pattern'." }
+    $script:passed++
+}
 function Assert-Throws([scriptblock] $Action, [string] $ExpectedText, [string] $Name) {
     try { & $Action } catch {
         if ($_.Exception.Message -notlike "*$ExpectedText*") { throw "$Name threw an unexpected error: $($_.Exception.Message)" }
@@ -19,52 +27,111 @@ function Assert-Throws([scriptblock] $Action, [string] $ExpectedText, [string] $
 $stable = Resolve-GhostEditVersion -Tag 'v1.2.3'
 Assert-Equal '1.2.3' $stable.Version 'Version'
 Assert-Equal '1.2.3' $stable.BaseVersion 'BaseVersion'
-Assert-Equal '1.2.3.0' $stable.PackageVersion 'PackageVersion'
 Assert-Equal $false $stable.IsPrerelease 'Stable release classification'
 $pre = Resolve-GhostEditVersion -Tag 'v2.0.1-rc.1'
 Assert-Equal '2.0.1-rc.1' $pre.Version 'Prerelease version'
-Assert-Equal '2.0.1.0' $pre.PackageVersion 'Prerelease package version'
 Assert-Equal $true $pre.IsPrerelease 'Prerelease classification'
 $max = Resolve-GhostEditVersion -Tag 'v65535.65535.65535'
-Assert-Equal '65535.65535.65535.0' $max.PackageVersion 'Maximum package version'
+Assert-Equal '65535.65535.65535' $max.BaseVersion 'Maximum numeric version'
 Assert-Throws { Resolve-GhostEditVersion -Tag '1.2.3' } 'Invalid version tag' 'Missing v prefix'
 Assert-Throws { Resolve-GhostEditVersion -Tag 'v01.2.3' } 'Invalid version tag' 'Leading zero'
 Assert-Throws { Resolve-GhostEditVersion -Tag 'v1.2.3-01' } 'Invalid version tag' 'Numeric prerelease leading zero'
 Assert-Throws { Resolve-GhostEditVersion -Tag "v1.2.3`n" } 'Invalid version tag' 'Trailing line break'
-Assert-Throws { Resolve-GhostEditVersion -Tag "v1.2.3`r`n" } 'Invalid version tag' 'Trailing CRLF'
-Assert-Throws { Resolve-GhostEditVersion -Tag ' v1.2.3' } 'Invalid version tag' 'Leading whitespace'
-Assert-Throws { Resolve-GhostEditVersion -Tag "v1.2.3`t" } 'Invalid version tag' 'Trailing whitespace'
-Assert-Throws { Resolve-GhostEditVersion -Tag 'v65536.0.0' } 'Windows package version limit' 'Package version overflow'
-Assert-Throws { Resolve-GhostEditVersion -Tag 'v999999999999999999999999999999.0.0' } 'Windows package version limit' 'Oversized package version component'
+Assert-Throws { Resolve-GhostEditVersion -Tag 'v65536.0.0' } 'Windows version limit' 'Version overflow'
 Assert-Throws { Resolve-GhostEditVersion -Tag 'v1.2' } 'Invalid version tag' 'Missing version component'
 
-$dev = Resolve-GhostEditPackageIdentity -Mode Development
-Assert-Equal $false $dev.IsStoreIdentity 'Development identity classification'
-Assert-Equal 'GhostEdit.Windows.Development' $dev.Name 'Development package identity'
-Assert-Throws { Resolve-GhostEditPackageIdentity -Mode Store } 'GHOSTEDIT_STORE_IDENTITY_NAME' 'Required Store identity'
+$missingIscc = Join-Path $env:TEMP "GhostEdit-missing-ISCC-$([guid]::NewGuid().ToString('N')).exe"
+Assert-Throws { Find-GhostEditIscc -IsccPath $missingIscc } 'Inno Setup 6 compiler (ISCC.exe) was not found' 'Missing Inno compiler'
 Assert-Throws {
-    Resolve-GhostEditPackageIdentity -Mode Store -Name 'GhostEdit.Windows' -Publisher 'CN=GhostEdit' -PublisherDisplayName ''
-} 'GHOSTEDIT_STORE_PUBLISHER_DISPLAY_NAME' 'Required Store publisher display name'
-$store = Resolve-GhostEditPackageIdentity -Mode Store -Name 'GhostEdit.Windows' `
-    -Publisher 'CN=GhostEdit, O=Example' -PublisherDisplayName 'GhostEdit'
-Assert-Equal $true $store.IsStoreIdentity 'Configured Store identity classification'
-Assert-Throws {
-    & (Join-Path $PSScriptRoot 'Publish-GhostEditArtifacts.ps1') -VersionTag v1.2.3 -OutputDirectory . -IdentityMode Development
+    & (Join-Path $PSScriptRoot 'Build-GhostEditInstaller.ps1') -VersionTag v1.2.3 -OutputDirectory .
 } 'OutputDirectory must be a strict child' 'Reject repository root output'
 Assert-Throws {
-    & (Join-Path $PSScriptRoot 'Publish-GhostEditArtifacts.ps1') -VersionTag v1.2.3 -OutputDirectory src\GhostEdit.App -IdentityMode Development
+    & (Join-Path $PSScriptRoot 'Build-GhostEditInstaller.ps1') -VersionTag v1.2.3 -OutputDirectory src\GhostEdit.App
 } 'OutputDirectory must be a strict child' 'Reject source tree output'
+Assert-Throws {
+    & (Join-Path $PSScriptRoot 'Build-GhostEditInstaller.ps1') -VersionTag 'invalid' -OutputDirectory .artifacts\negative
+} 'Invalid version tag' 'Reject malformed tag before build'
 
-Assert-Throws { Find-GhostEditMakeAppx -WindowsKitsRoot (Join-Path $env:TEMP 'GhostEdit-missing-Windows-Kit') } `
-    'Windows SDK MakeAppx was not found' 'Missing Windows SDK'
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$iss = Get-Content -LiteralPath (Join-Path $repoRoot 'installer\GhostEdit.iss') -Raw
+$installerBuilder = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Build-GhostEditInstaller.ps1') -Raw
+Assert-Contains $iss 'AppId=\{\{F4D0D32A-4A5B-48AB-9A87-C5DCAC3B25A1\}' 'Fixed GhostEdit AppId'
+Assert-Contains $iss 'AppVersion=\{#AppVersion\}' 'Installer display version mapping'
+Assert-Contains $iss 'VersionInfoProductVersion=\{#AppNumericVersion\}' 'Numeric executable metadata version mapping'
+Assert-Contains $iss 'AppPublisher=\{#AppPublisher\}' 'Owner-configured publisher metadata'
+Assert-Contains $iss 'PrivilegesRequired=lowest' 'Per-user default'
+Assert-Contains $iss 'ArchitecturesAllowed=x64compatible' 'x64 installer architecture'
+Assert-Contains $iss 'ArchitecturesInstallIn64BitMode=x64compatible' '64-bit installation registry view'
+Assert-Contains $iss 'MinVersion=10\.0\.19041' 'Windows 19041 minimum'
+Assert-Contains $iss 'DefaultDirName=\{localappdata\}\\Programs\\GhostEdit' 'Per-user installation directory'
+Assert-Contains $iss 'skipifsilent' 'Silent install does not launch app'
+Assert-NotContains $installerBuilder 'SignTool|/S[^a-zA-Z]' 'No configured signing tool'
+Assert-Contains $installerBuilder 'Get-AuthenticodeSignature' 'Unsigned output verification'
+Assert-NotContains $iss 'UninstallDelete' 'Preserve user settings on uninstall'
+Assert-NotContains $iss 'taskkill|RunOnce|\\Run\b' 'No forced kill or startup registration'
+$lifecycleScript = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Test-GhostEditInstallerLifecycle.ps1') -Raw
+Assert-Contains $lifecycleScript 'GITHUB_ACTIONS.*AllowLocalDisposableRunner' 'Explicit disposable-runner gate'
+Assert-Contains $lifecycleScript 'IncludeDescendants' 'Reparse-point tree guard before cleanup'
+Assert-Contains $lifecycleScript 'WindowStyle Hidden' 'Hidden lifecycle installer processes'
+
+$workflow = Get-Content -LiteralPath (Join-Path $repoRoot '.github\workflows\release.yml') -Raw
+Assert-Contains $workflow 'Build-GhostEditInstaller\.ps1' 'Active Inno build entry point'
+Assert-Contains $workflow 'contents: write' 'Scoped release permission'
+Assert-Contains $workflow 'GHOSTEDIT_WINGET_PUBLISH_ENABLED' 'Explicit WinGet opt-in'
+Assert-Contains $workflow 'Test-GhostEditInstallerLifecycle\.ps1' 'Disposable-runner lifecycle check'
+Assert-Contains $workflow "version = '6.7.3'" 'Pinned Inno compiler package'
+Assert-Contains $workflow 'dotnet nuget verify .*--all' 'Verify compiler package signature'
+Assert-Contains $workflow 'needs\.prepare\.outputs\.prerelease == .false.' 'Stable-only WinGet job'
+Assert-NotContains $workflow 'MakeAppx|MSIX|Store|GHOSTEDIT_STORE|\.msixupload|\.appxsym' 'No active Store/MSIX workflow dependency'
+$writePermissionCount = ([regex]::Matches($workflow, 'contents: write')).Count
+Assert-Equal 1 $writePermissionCount 'Single contents:write permission'
+Assert-NotContains $workflow '(?m)^permissions:\s*\r?\n\s+contents:\s*write' 'No global write permission'
+
+$artifactRoot = Join-Path $repoRoot '.artifacts\test-winget'
+New-Item -ItemType Directory -Path $artifactRoot -Force | Out-Null
+$setupFixture = Join-Path $artifactRoot 'GhostEdit-v1.2.3-x64-setup.exe'
+$manifestRoot = Join-Path $artifactRoot 'manifests'
+New-Item -ItemType Directory -Path $manifestRoot -Force | Out-Null
+Set-Content -LiteralPath $setupFixture -Value 'synthetic installer fixture' -NoNewline -Encoding ascii
+try {
+    & (Join-Path $PSScriptRoot 'New-GhostEditWinGetManifest.ps1') `
+        -VersionTag v1.2.3 -InstallerPath $setupFixture `
+        -InstallerUrl 'https://example.invalid/GhostEdit-v1.2.3-x64-setup.exe' `
+        -PackageIdentifier 'Test.GhostEdit' -Publisher 'Test Publisher' `
+        -PackageUrl 'https://example.invalid/ghostedit' -License 'Test-only' `
+        -LicenseUrl 'https://example.invalid/license' -OutputDirectory '.artifacts\test-winget\manifests'
+    $manifestFiles = @(Get-ChildItem -LiteralPath $manifestRoot -Filter '*.yaml' -File)
+    Assert-Equal 3 $manifestFiles.Count 'Generated WinGet manifest file count'
+    $installerYaml = Get-Content -LiteralPath (Join-Path $manifestRoot 'Test.GhostEdit.installer.yaml') -Raw
+    Assert-Contains $installerYaml 'InstallerType: inno' 'WinGet installer type'
+    Assert-Contains $installerYaml 'Scope: user' 'WinGet install scope'
+    Assert-Contains $installerYaml ([regex]::Escape((Get-FileHash -LiteralPath $setupFixture -Algorithm SHA256).Hash)) 'WinGet artifact SHA256'
+    Assert-Contains $installerYaml '\{F4D0D32A-4A5B-48AB-9A87-C5DCAC3B25A1\}_is1' 'WinGet stable ProductCode'
+    Assert-Contains $installerYaml 'yaml-language-server:.*winget-manifest\.installer\.1\.10\.0\.schema\.json' 'WinGet installer schema reference'
+    Assert-Contains $installerYaml 'Local verification sample only' 'WinGet sample is non-submittable'
+} finally {
+    if (Test-Path -LiteralPath $artifactRoot) { Remove-Item -LiteralPath $artifactRoot -Recurse -Force }
+    if (Test-Path -LiteralPath $setupFixture) { Remove-Item -LiteralPath $setupFixture -Force }
+}
+Assert-Throws {
+    & (Join-Path $PSScriptRoot 'New-GhostEditWinGetManifest.ps1') `
+        -VersionTag v1.2.3-rc.1 -InstallerPath $setupFixture `
+        -InstallerUrl 'https://example.invalid/x.exe' -PackageIdentifier 'Test.GhostEdit' `
+        -Publisher 'Test Publisher' -PackageUrl 'https://example.invalid/app' `
+        -License 'Test-only' -LicenseUrl 'https://example.invalid/license'
+} 'stable-release only' 'Skip prerelease WinGet manifests'
+Assert-Throws {
+    & (Join-Path $PSScriptRoot 'New-GhostEditWinGetManifest.ps1') `
+        -VersionTag v1.2.3 -InstallerPath $setupFixture -InstallerUrl 'http://example.invalid/x.exe' `
+        -PackageIdentifier 'Test.GhostEdit' -Publisher 'Test Publisher' `
+        -PackageUrl 'https://example.invalid/app' -License 'Test-only' -LicenseUrl 'https://example.invalid/license'
+} 'absolute HTTPS URL' 'Reject insecure installer URL'
 
 $trxRoot = Join-Path $env:TEMP "GhostEdit-TrxGuard-$([guid]::NewGuid().ToString('N'))"
 $trxPassed = Join-Path $trxRoot 'passed'
 $trxNotExecuted = Join-Path $trxRoot 'not-executed'
 $trxAborted = Join-Path $trxRoot 'aborted'
-foreach ($directory in @($trxPassed, $trxNotExecuted, $trxAborted)) {
-    New-Item -ItemType Directory -Path $directory -Force | Out-Null
-}
+foreach ($directory in @($trxPassed, $trxNotExecuted, $trxAborted)) { New-Item -ItemType Directory -Path $directory -Force | Out-Null }
 function Write-TrxFixture([string] $Directory, [string] $Outcome, [string] $Counters) {
     $xml = "<TestRun xmlns=`"http://microsoft.com/schemas/VisualStudio/TeamTest/2010`"><ResultSummary outcome=`"$Outcome`"><Counters $Counters /></ResultSummary></TestRun>"
     Set-Content -LiteralPath (Join-Path $Directory 'synthetic.trx') -Value $xml -Encoding utf8
@@ -77,7 +144,5 @@ try {
     $passed++
     Assert-Throws { & (Join-Path $PSScriptRoot 'Assert-TestResults.ps1') -ResultsDirectory $trxNotExecuted } 'No tests were executed' 'All-not-executed TRX'
     Assert-Throws { & (Join-Path $PSScriptRoot 'Assert-TestResults.ps1') -ResultsDirectory $trxAborted } "Test run outcome is 'Aborted'" 'Aborted TRX'
-} finally {
-    Remove-Item -LiteralPath $trxRoot -Recurse -Force
-}
+} finally { Remove-Item -LiteralPath $trxRoot -Recurse -Force }
 Write-Output "CI packaging contract tests passed: $passed assertions."

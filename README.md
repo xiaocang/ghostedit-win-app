@@ -10,12 +10,13 @@ The final Release solution build passed with 0 warnings and 0 errors; 67 offline
 
 After that review, the Settings sidebar and ComboBox styling were tightened against Magpie's Windows reference. z-master verified the 136→56→136 DIP sidebar transition, left alignment, Chinese controls, AI service icon menu, and editable `gpt-6-luna` model field. The [side-by-side reference](docs/evidence/o4-magpie-ghostedit-settings-compare.png) and [interactive review screenshot](docs/evidence/o4-review-settings-codex-gpt-6-luna.png) document this pass.
 
-The current portable x64 package is `.artifacts\GhostEdit-win-x64.zip` (80,277,613 bytes, SHA-256 `DD8387B23E8A11B3D2E73E1D22C79B7060BB4A38C5C81F005B514B6FA42504A6`). It contains no user settings, credentials, preview app, test projects, or PDB files. Package contents and remaining user checks are recorded in [docs/DELIVERY.md](docs/DELIVERY.md).
+The intended public distribution is an unsigned per-user x64 Inno Setup installer. The portable ZIP remains a local test helper only. Release workflow and WinGet setup are documented in [docs/CI.md](docs/CI.md); no public package identity or release URL has been configured yet.
 
 ## Requirements
 
 - Windows 10 version 2004 (build 19041) or newer / Windows 11, x64.
-- .NET 8 SDK 8.0.416 (pinned by `global.json`) to build. The test package bundles the .NET 8 runtime.
+- .NET 8 SDK 8.0.416 (pinned by `global.json`) to build. The installer bundles the .NET 8 runtime.
+- Inno Setup 6 to compile the public installer with `scripts\Build-GhostEditInstaller.ps1`.
 - Microsoft Edge WebView2 Evergreen Runtime.
 - The EasyDict correction service source is vendored under `src/ThirdParty/EasyDict`; project references are repository-relative. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for upstream revision and license details.
 
@@ -42,13 +43,15 @@ To run offline core tests:
 dotnet test tests\GhostEdit.Core.Tests\GhostEdit.Core.Tests.csproj --artifacts-path .artifacts
 ```
 
-Build a portable x64 test package (application and runtime files, third-party notices and vendored EasyDict source; no preview app, tests, or user settings):
+Build a portable x64 test package for local checks (not the public release product):
 
 ```powershell
 .\scripts\Build-TestPackage.ps1
 ```
 
-The output is `.artifacts\GhostEdit-win-x64.zip`. The reviewed package is 80,277,613 bytes with SHA-256 `DD8387B23E8A11B3D2E73E1D22C79B7060BB4A38C5C81F005B514B6FA42504A6`. Extract it to any writable folder and run `GhostEdit.App.exe`. Microsoft Edge WebView2 Evergreen Runtime must be installed. Settings are stored under `%APPDATA%\GhostEdit`; the package contains no user configuration or API keys. See [docs/DELIVERY.md](docs/DELIVERY.md) for the verified package contents and manual acceptance limits.
+The output is `.artifacts\GhostEdit-win-x64.zip`. Extract it to any writable folder and run `GhostEdit.App.exe`. Microsoft Edge WebView2 Evergreen Runtime must be installed. Settings are stored under `%APPDATA%\GhostEdit`; the package contains no user configuration or API keys.
+
+Build an Inno Setup release candidate with `./scripts/Build-GhostEditInstaller.ps1 -VersionTag v1.2.3`. This requires Inno Setup 6 and writes the versioned setup EXE plus SHA256 under `.artifacts\release`. Read [docs/CI.md](docs/CI.md) for installer behavior, CI triggers, WinGet onboarding and current release prerequisites.
 
 ### Developer UI preview
 
@@ -76,11 +79,10 @@ If no authorized provider account is available, leave online verification pendin
 
 ## CI and release artifacts
 
-Windows CI runs the locked Release build and all offline tests. For local
-reproduction of the portable ZIP and MSIXUpload packaging, or GitHub tag release
-configuration, see [docs/CI.md](docs/CI.md). The Store upload requires the exact
-GhostEdit package identity assigned in Partner Center; a development-identity
-package is for structural validation only.
+Windows CI runs the locked Release build and all offline tests. The release
+workflow builds an Inno Setup installer; it does not build or publish Store/MSIX
+packages. WinGet submission is opt-in and requires an existing registered
+package identity. See [docs/CI.md](docs/CI.md).
 
 ## Configuration and logs
 

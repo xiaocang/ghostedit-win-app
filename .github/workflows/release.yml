@@ -1,4 +1,4 @@
-name: GhostEdit Build and Release
+name: GhostEdit Installer Release
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version_tag:
-        description: Version label used for local verification builds (for example v1.2.3-manual)
+        description: Version label used for verification builds (for example v1.2.3-manual)
         required: true
         type: string
         default: v0.1.0-manual
@@ -45,24 +45,21 @@ jobs:
           "prerelease=$($releaseVersion.IsPrerelease.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
 
   regression:
-    name: Required regression gate
+    name: Required offline regression
     needs: prepare
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
 
   package:
-    name: Build and verify portable and Store upload artifacts
+    name: Build and verify x64 Inno installer
     needs: [prepare, regression]
     runs-on: windows-2022
     permissions:
       contents: read
     env:
       VERSION_TAG: ${{ needs.prepare.outputs.tag }}
-      IDENTITY_MODE: ${{ github.event_name == 'push' && 'Store' || 'Development' }}
-      GHOSTEDIT_STORE_IDENTITY_NAME: ${{ vars.GHOSTEDIT_STORE_IDENTITY_NAME }}
-      GHOSTEDIT_STORE_PUBLISHER: ${{ vars.GHOSTEDIT_STORE_PUBLISHER }}
-      GHOSTEDIT_STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.GHOSTEDIT_STORE_PUBLISHER_DISPLAY_NAME }}
+      GHOSTEDIT_PUBLISHER: ${{ vars.GHOSTEDIT_PUBLISHER }}
     steps:
       - name: Checkout without persisted credentials
         uses: actions/checkout@v4
@@ -74,31 +71,52 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Build release artifacts
+      - name: Download and verify pinned Inno Setup 6.7.3 compiler package
         shell: pwsh
         run: |
-          ./scripts/Publish-GhostEditArtifacts.ps1 `
-            -VersionTag $env:VERSION_TAG `
-            -OutputDirectory .artifacts/release `
-            -IdentityMode $env:IDENTITY_MODE
+          $version = '6.7.3'
+          $package = Join-Path $env:RUNNER_TEMP "Tools.InnoSetup.$version.nupkg"
+          $uri = "https://api.nuget.org/v3-flatcontainer/tools.innosetup/$version/tools.innosetup.$version.nupkg"
+          Invoke-WebRequest -Uri $uri -OutFile $package
+          dotnet nuget verify $package --all
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup NuGet signature verification failed with exit code $LASTEXITCODE." }
+          $toolsRoot = Join-Path $env:GITHUB_WORKSPACE '.artifacts\tools\inno-6.7.3'
+          New-Item -ItemType Directory -Path $toolsRoot -Force | Out-Null
+          Expand-Archive -LiteralPath $package -DestinationPath $toolsRoot -Force
+          $iscc = Join-Path $toolsRoot 'tools\ISCC.exe'
+          if (-not (Test-Path -LiteralPath $iscc -PathType Leaf)) { throw "Verified Inno Setup package did not contain ISCC.exe at '$iscc'." }
+          "ISCC_PATH=$iscc" >> $env:GITHUB_ENV
 
-      - name: Upload portable release files
+      - name: Build x64 installer and SHA256
+        shell: pwsh
+        run: |
+          ./scripts/Build-GhostEditInstaller.ps1 -VersionTag $env:VERSION_TAG -OutputDirectory .artifacts/release -Publisher $env:GHOSTEDIT_PUBLISHER -IsccPath $env:ISCC_PATH
+
+      - name: Verify exact installer assets and unsigned status
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -LiteralPath .artifacts/release -File)
+          if ($files.Count -ne 2) { throw "Expected exactly setup EXE and SHA256 manifest; found $($files.Count)." }
+          $setup = @($files | Where-Object { $_.Name -match '^GhostEdit-v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?-x64-setup\.exe$' })
+          $checksum = @($files | Where-Object { $_.Name -match '^GhostEdit-v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?-x64-setup\.exe\.sha256$' })
+          if ($setup.Count -ne 1 -or $checksum.Count -ne 1) { throw 'Installer filenames do not match the versioned x64 asset contract.' }
+          $line = (Get-Content -LiteralPath $checksum[0].FullName -Raw).Trim()
+          if ($line -notmatch '^([a-f0-9]{64})  (.+)$' -or $Matches[2] -ne $setup[0].Name) { throw 'SHA256 manifest format or filename is invalid.' }
+          $actual = (Get-FileHash -LiteralPath $setup[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($Matches[1] -ne $actual) { throw 'SHA256 manifest does not match the setup executable.' }
+          "## Inno installer verification`n`n- File: $($setup[0].Name)`n- SHA256: $actual`n- Code signature: unsigned`n" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Test silent install, reinstall, and uninstall on this disposable runner
+        shell: pwsh
+        run: ./scripts/Test-GhostEditInstallerLifecycle.ps1 -InstallerPath ".artifacts/release/GhostEdit-$env:VERSION_TAG-x64-setup.exe" -VersionTag $env:VERSION_TAG
+
+      - name: Upload installer assets
         uses: actions/upload-artifact@v4
         with:
-          name: ghostedit-portable-${{ needs.prepare.outputs.tag }}
+          name: ghostedit-inno-${{ needs.prepare.outputs.tag }}
           path: |
-            .artifacts/release/*-portable.zip
-            .artifacts/release/*-portable.sha256
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload Store MSIXUpload separately
-        uses: actions/upload-artifact@v4
-        with:
-          name: ghostedit-msixupload-${{ github.event_name == 'push' && 'store' || 'development' }}-${{ needs.prepare.outputs.tag }}
-          path: |
-            .artifacts/release/*.msixupload
-            .artifacts/release/*-msixupload.sha256
+            .artifacts/release/GhostEdit-${{ needs.prepare.outputs.tag }}-x64-setup.exe
+            .artifacts/release/GhostEdit-${{ needs.prepare.outputs.tag }}-x64-setup.exe.sha256
           if-no-files-found: error
           retention-days: 30
 
@@ -110,33 +128,26 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download verified portable files
+      - name: Download verified Inno assets
         uses: actions/download-artifact@v4
         with:
-          name: ghostedit-portable-${{ needs.prepare.outputs.tag }}
+          name: ghostedit-inno-${{ needs.prepare.outputs.tag }}
           path: release-assets
 
-      - name: Verify required release assets exist
+      - name: Verify exact asset set and SHA256
         shell: bash
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          files=(release-assets/*)
-          if [[ ${#files[@]} -ne 2 ]]; then
-            echo "Expected exactly the portable ZIP and checksum manifest; found ${#files[@]} files." >&2
+          expected_exe="GhostEdit-${TAG}-x64-setup.exe"
+          expected_hash="${expected_exe}.sha256"
+          mapfile -t files < <(find release-assets -maxdepth 1 -type f -printf '%f\n' | sort)
+          if [[ ${#files[@]} -ne 2 || "${files[0]}" != "$expected_exe" || "${files[1]}" != "$expected_hash" ]]; then
+            echo "Unexpected release asset set: ${files[*]:-<empty>}" >&2
             exit 1
           fi
-          zip_count=0
-          checksum_count=0
-          for file in "${files[@]}"; do
-            case "$file" in
-              *-portable.zip) zip_count=$((zip_count + 1)) ;;
-              *-portable.sha256) checksum_count=$((checksum_count + 1)) ;;
-              *) echo "Unexpected release asset: $file" >&2; exit 1 ;;
-            esac
-          done
-          [[ $zip_count -eq 1 && $checksum_count -eq 1 ]]
-          (cd release-assets && sha256sum --check ./*-portable.sha256)
+          (cd release-assets && sha256sum --check "$expected_hash")
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -147,5 +158,33 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            release-assets/*-portable.zip
-            release-assets/*-portable.sha256
+            release-assets/GhostEdit-${{ needs.prepare.outputs.tag }}-x64-setup.exe
+            release-assets/GhostEdit-${{ needs.prepare.outputs.tag }}-x64-setup.exe.sha256
+
+  winget:
+    name: Optional stable WinGet update submission
+    if: github.event_name == 'push' && needs.prepare.outputs.prerelease == 'false' && vars.GHOSTEDIT_WINGET_PUBLISH_ENABLED == 'true'
+    needs: [prepare, release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check owner configuration without exposing secrets
+        id: gate
+        shell: bash
+        env:
+          PACKAGE_IDENTIFIER: ${{ vars.GHOSTEDIT_WINGET_PACKAGE_IDENTIFIER }}
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if [[ -z "$PACKAGE_IDENTIFIER" || -z "$WINGET_TOKEN" ]]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "WinGet update skipped. Configure repository variable GHOSTEDIT_WINGET_PACKAGE_IDENTIFIER and secret WINGET_TOKEN; the installer release remains successful." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Submit stable update to WinGet
+        if: steps.gate.outputs.enabled == 'true'
+        uses: vedantmgoyal2009/winget-releaser@v2
+        with:
+          identifier: ${{ vars.GHOSTEDIT_WINGET_PACKAGE_IDENTIFIER }}
+          installers-regex: '^GhostEdit-v[0-9]+\.[0-9]+\.[0-9]+-x64-setup\.exe$'
+          token: ${{ secrets.WINGET_TOKEN }}
