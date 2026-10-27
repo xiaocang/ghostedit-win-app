@@ -1554,6 +1554,13 @@ public sealed class SettingsWindow : Window
         catch (SecurityException) { return false; }
     }
 
+    // Marks that are dark enough to disappear on the dark-theme card (#232327) ship a near-white
+    // "<name>-dark.png" variant (see scripts/Generate-ProviderIcons.ps1). Others have only one icon.
+    private static readonly HashSet<string> ProvidersWithDarkIcon = new(StringComparer.Ordinal) { "magpie" };
+
+    private string ResolveProviderIcon(string iconName)
+        => IsDarkMode() && ProvidersWithDarkIcon.Contains(iconName) ? iconName + "-dark" : iconName;
+
     private BitmapImage LoadGhostImage()
     {
         var image = new BitmapImage();
@@ -1590,6 +1597,7 @@ public sealed class SettingsWindow : Window
             "claude-code" => "claude",
             "codex" => "codex",
             "ollama" => "ollama",
+            "magpie" => "magpie",
             _ => null,
         };
         var (glyph, color) = normalized switch
@@ -1602,7 +1610,7 @@ public sealed class SettingsWindow : Window
         {
             row.Children.Add(new Image
             {
-                Source = LoadProviderImage(iconName),
+                Source = LoadProviderImage(ResolveProviderIcon(iconName)),
                 Width = 19,
                 Height = 19,
                 Stretch = System.Windows.Media.Stretch.Uniform,
