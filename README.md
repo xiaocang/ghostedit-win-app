@@ -1,104 +1,30 @@
-# GhostEdit Windows
+# GhostEdit for Windows
 
-GhostEdit Windows is a tray application for correcting explicitly selected text. The only correction entry point is a global keyboard shortcut. Results appear in a non-activating floating window; GhostEdit never writes back to the source app. The user copies the complete corrected text and pastes it manually.
+写邮件、回消息时，选中拿不准的一句话，按 **Ctrl + Shift + G**。GhostEdit 会在原应用旁弹出校对结果，标出改了哪些词。看完再决定要不要换掉原文。
 
-## Current candidate status
+![三步校对示意：选中文字、按快捷键、检查修改并复制](docs/media/correction-walkthrough.gif)
 
-M1–M4 and optimization stages O1–O3 passed z-master's code and Windows preview reviews. The optimization adds wider word-safe result layout, 10% default floater background opacity, a compact collapsible Settings sidebar, direct selection from the supported AI service list, animated controls, and persistent System / 简体中文 / English interface language. UI language remains independent from correction target language. See [docs/OPTIMIZATION_PLAN.md](docs/OPTIMIZATION_PLAN.md) and [docs/OPTIMIZATION_REVIEW.md](docs/OPTIMIZATION_REVIEW.md) for acceptance evidence and limits.
+*动图使用示例句和结果浮窗截图演示操作顺序。*
 
-The final Release solution build passed with 0 warnings and 0 errors; 67 offline tests passed. A single fixed synthetic sentence was corrected successfully through the production EasyDict adapter using the local Codex CLI with `gpt-6-luna`. The Settings and corrected-floater screenshots and their provenance record are in [docs/evidence](docs/evidence). The result was loaded into the isolated preview for the screenshot; no real selection or user configuration was used.
+## 第一次校对
 
-After that review, the Settings sidebar and ComboBox styling were tightened against Magpie's Windows reference. z-master verified the 136→56→136 DIP sidebar transition, left alignment, Chinese controls, AI service icon menu, and editable `gpt-6-luna` model field. The [side-by-side reference](docs/evidence/o4-magpie-ghostedit-settings-compare.png) and [interactive review screenshot](docs/evidence/o4-review-settings-codex-gpt-6-luna.png) document this pass.
+1. 启动 GhostEdit，在 Windows 任务栏的通知区域右键单击 GhostEdit 图标，打开**设置**。
+2. 打开 **AI 服务**，选一个你已有权限使用的服务，例如 OpenAI、兼容 OpenAI 的服务或 Codex CLI。按页面提示填写所需信息，把这份配置设为默认并保存。以后按快捷键就会使用它。
+3. 回到编辑器，选中一句话，按 **Ctrl + Shift + G**。GhostEdit 会把选中的文字发给你设置的默认服务进行校对。
+4. 在浮窗里核对修改。红色删除线表示删掉的内容，绿色表示新增的内容。满意就点**复制**，回到原处按 **Ctrl + V** 粘贴。原文何时替换，由你决定。
 
-The intended public distribution is an unsigned per-user x64 Inno Setup installer. The portable ZIP remains a local test helper only. Release workflow and WinGet setup are documented in [docs/CI.md](docs/CI.md); no public package identity or release URL has been configured yet.
+![示例结果中，拼错的 recieve 和不合语法的 don't 都标出了修改](docs/evidence/final-correction-gpt-6-luna.png)
 
-## Requirements
+## 换服务，或换一种写法
 
-- Windows 10 version 2004 (build 19041) or newer / Windows 11, x64.
-- .NET 8 SDK 8.0.416 (pinned by `global.json`) to build. The installer bundles the .NET 8 runtime.
-- Inno Setup 6 to compile the public installer with `scripts\Build-GhostEditInstaller.ps1`.
-- Microsoft Edge WebView2 Evergreen Runtime.
-- The EasyDict correction service source is vendored under `src/ThirdParty/EasyDict`; project references are repository-relative. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for upstream revision and license details.
+**一个快捷键，多种 AI 服务。** 可以保存多份服务配置。在设置里换一个默认服务，下一次校对就会使用它，操作方式相同。
 
-## Build and run
+![中文 AI 服务设置，可选择服务、切换已保存的配置和选择模型](docs/evidence/o4-review-settings-codex-gpt-6-luna.png)
 
-Run these commands from the repository root in PowerShell:
+**保留你的语气。** 只想改拼写和语法，可以保留原文语言和语气。经常写英文邮件，也可以提前选好目标语言、语气，或加一句自定义要求，例如“保留产品名称”。界面语言可以单独选择。
 
-```powershell
-dotnet restore GhostEdit.sln --locked-mode --artifacts-path .artifacts
-dotnet build GhostEdit.sln --no-restore --artifacts-path .artifacts -p:Platform=x64
-```
+![常规设置中的界面语言、目标语言和语气选项](docs/evidence/o3-english-general-review.png)
 
-Start the tray application:
+## 获取 GhostEdit
 
-```powershell
-Start-Process .\.artifacts\bin\GhostEdit.App\debug\GhostEdit.App.exe
-```
-
-Right-click the GhostEdit tray icon to open Settings or exit. The default shortcut is **Ctrl+Shift+G**. In **AI service**, choose a supported service, configure a profile, and mark the profile used by the shortcut as the default. OpenAI-compatible gateways may accept an optional key regardless of hostname. Saved keys are protected using Windows DPAPI for the current Windows user at `%APPDATA%\GhostEdit\settings.json`; the app never displays a saved key again. **Test connection** sends a short synthetic correction request only when clicked. Model catalog refresh is also explicit; it does not install or download model weights.
-
-To run offline core tests:
-
-```powershell
-dotnet test tests\GhostEdit.Core.Tests\GhostEdit.Core.Tests.csproj --artifacts-path .artifacts
-```
-
-Build a portable x64 test package for local checks (not the public release product):
-
-```powershell
-.\scripts\Build-TestPackage.ps1
-```
-
-The output is `.artifacts\GhostEdit-win-x64.zip`. Extract it to any writable folder and run `GhostEdit.App.exe`. Microsoft Edge WebView2 Evergreen Runtime must be installed. Settings are stored under `%APPDATA%\GhostEdit`; the package contains no user configuration or API keys.
-
-Build an Inno Setup release candidate with `./scripts/Build-GhostEditInstaller.ps1 -VersionTag v1.2.3`. This requires Inno Setup 6 and writes the versioned setup EXE plus SHA256 under `.artifacts\release`. Read [docs/CI.md](docs/CI.md) for installer behavior, CI triggers, WinGet onboarding and current release prerequisites.
-
-### Developer UI preview
-
-To inspect the real Settings window and synthetic loading/unchanged/corrected/error floaters without starting the tray app:
-
-```powershell
-dotnet run --project tools\GhostEdit.UiPreview\GhostEdit.UiPreview.csproj
-```
-
-This development-only tool writes a temporary key-free settings file, opens Settings in read-only preview mode, and uses only synthetic text. It does not create a tray icon, register a global shortcut or startup entry, contact an AI service, or alter the product settings file. The temporary directory is removed when the preview exits. Do not include the preview tool in the distributable package.
-
-## M2 manual check
-
-Use a local text editor and a test provider you are authorized to use. Do not put API keys in chat or logs.
-
-1. Start GhostEdit and confirm the tray icon appears. Open all five Settings pages in light/dark themes. Configure an authorized provider, save, restart, and confirm settings persist without revealing the saved key.
-2. In Notepad, select `She go to school yesterday.` and press **Ctrl+Shift+G**. Confirm loading appears without changing text or focus.
-3. Confirm the result has red struck deletions, green additions and a Copy control. Click Copy, paste manually, and confirm the complete corrected sentence is copied without diff markup and the icon changes to a green check.
-4. Check no selection and an unchanged selection. Confirm each result is clear and the unchanged card disappears after about 1.2 seconds. Trigger a service error and confirm the failure card disappears after about 2.5 seconds.
-5. During loading, click outside. Confirm it closes/cancels and a late result does not return. Try a long multi-line selection near a screen edge at 100% and 150% scaling; verify readable scrolling and no work-area overflow.
-6. Adjust background opacity and confirm only the floater background changes. Save and restart; confirm the value persists. Change language/tone/custom prompt and timeout, then confirm the request uses those choices with a safe test endpoint.
-7. Verify startup, sound, notification, shortcut conflict rollback, and diagnostic logging if needed. Diagnostics should contain timestamps and fixed event codes only.
-
-If no authorized provider account is available, leave online verification pending. Windows runtime visual and pointer checks are not claimed as passed; compare the candidate against the items in [docs/M2_VISUAL_QA.md](docs/M2_VISUAL_QA.md) and report any issues to the M2 reviewer.
-
-## CI and release artifacts
-
-Windows CI runs the locked Release build and all offline tests. The release
-workflow builds an Inno Setup installer; it does not build or publish Store/MSIX
-packages. WinGet submission is opt-in and requires an existing registered
-package identity. See [docs/CI.md](docs/CI.md).
-
-## Configuration and logs
-
-- Settings: `%APPDATA%\GhostEdit\settings.json`.
-- Saved provider keys are DPAPI-protected for the current Windows account.
-- The app does not create correction history. Optional diagnostic logs contain timestamps and fixed event codes, not selected text, provider keys, or model responses.
-- A corrupt/unreadable settings file currently falls back to defaults; restore the configuration manually if this happens.
-
-## Known limits
-
-- Generic UI Automation `TextPattern` is the only selection reader. Controls that do not expose a selected range return an explicit unavailable/no-selection message; there is no Ctrl+C fallback, OCR, or app-specific reader.
-- Live provider requests and model catalogs have not been tested with real service accounts. Use the explicit connection test with an account you control; check provider billing and model availability in that provider's service terms.
-- Claude Code and Codex rely on the user's own CLI installation and sign-in. GhostEdit does not run account discovery on startup; configure an optional executable path if automatic PATH discovery does not find the CLI.
-- External Ollama is only an HTTP connector to an already-running service. GhostEdit does not install, start, or download models.
-- Recognized settings fields containing `null`, unknown values, and null/invalid service profiles are normalized or discarded; malformed JSON falls back to defaults. If the file itself cannot be parsed, restore or recreate it manually.
-- No Mac runtime comparison capture is included. Floater and settings appearance/motion need manual comparison; the code source mappings and known differences are in `docs/M2_VISUAL_QA.md`.
-- Actual Copy pointer behavior, click-time foreground behavior, outside-close cancellation, stale-result handling, long-text scrolling, and 100%/150% DPI still need manual confirmation.
-- This repository vendors EasyDict under `src/ThirdParty/EasyDict`; no sibling checkout is needed. The test package includes this source and license notice. Review GPL-3.0 obligations separately before public distribution.
-- Multi-display/DPI checks, other-app selection compatibility, actual Copy pointer behavior, and Mac runtime comparison remain unverified in this environment; see [docs/M2_VISUAL_QA.md](docs/M2_VISUAL_QA.md).
+适用于 64 位 Windows 10（2004 版及以上）和 Windows 11。目前仓库尚未发布安装包。已经拿到安装包的用户，运行安装程序后即可从开始菜单打开 GhostEdit。
