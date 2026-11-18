@@ -30,6 +30,13 @@ public static class EasyDictModelCatalog
             return await Configure(new ClaudeCodeService(http), s => s.Configure(true, profile.Model, profile.ExecutablePath))
                 .DiscoverModelsAsync(cancellationToken).ConfigureAwait(false);
 
+        if (profile.Provider == "magpie")
+        {
+            var endpoint = GetMagpieModelsEndpoint(profile.Endpoint);
+            return (await OpenAiCompatibleModelCatalog.FetchAsync(http, endpoint, apiKey, cancellationToken)
+                .ConfigureAwait(false)).Select(model => model.Id).ToArray();
+        }
+
         if (profile.Provider == "ollama")
         {
             var service = new OllamaService(http);
@@ -38,6 +45,41 @@ public static class EasyDictModelCatalog
             return service.AvailableModels;
         }
         return AiServiceCatalog.Get(profile.Provider).StaticModels?.Split('|', StringSplitOptions.RemoveEmptyEntries) ?? [];
+    }
+
+    public static string GetMagpieModelsEndpoint(string completionEndpoint)
+    {
+        if (!Uri.TryCreate(completionEndpoint, UriKind.Absolute, out var endpoint) ||
+            (endpoint.Scheme != Uri.UriSchemeHttp && endpoint.Scheme != Uri.UriSchemeHttps))
+            throw new ArgumentException("Magpie endpoint must be an absolute HTTP or HTTPS URL.", nameof(completionEndpoint));
+
+        var path = endpoint.AbsolutePath.TrimEnd('/');
+        if (path.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
+            path = path[..^"/chat/completions".Length];
+        else if (path.EndsWith("/responses", StringComparison.OrdinalIgnoreCase))
+            path = path[..^"/responses".Length];
+        else if (!path.EndsWith("/v1", StringComparison.OrdinalIgnoreCase) &&
+                 !path.EndsWith("/models", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Magpie endpoint must end in /v1, /v1/chat/completions, /v1/responses, or /v1/models.", nameof(completionEndpoint));
+
+        var modelsPath = path.EndsWith("/models", StringComparison.OrdinalIgnoreCase) ? path : path + "/models";
+        return new UriBuilder(endpoint) { Path = modelsPath, Query = "", Fragment = "" }.Uri.AbsoluteUri;
+    }
+
+    public static string GetMagpieProbeEndpoint(string completionEndpoint)
+    {
+        if (!Uri.TryCreate(completionEndpoint, UriKind.Absolute, out var endpoint) ||
+            (endpoint.Scheme != Uri.UriSchemeHttp && endpoint.Scheme != Uri.UriSchemeHttps))
+            throw new ArgumentException("Magpie endpoint must be an absolute HTTP or HTTPS URL.", nameof(completionEndpoint));
+
+        return new UriBuilder(endpoint)
+        {
+            Path = "/api/hello",
+            Query = "",
+            Fragment = "",
+            UserName = "",
+            Password = "",
+        }.Uri.AbsoluteUri;
     }
 
     private static T Configure<T>(T service, Action<T> configure) { configure(service); return service; }

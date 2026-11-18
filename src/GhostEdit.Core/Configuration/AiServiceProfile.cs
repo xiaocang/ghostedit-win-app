@@ -23,7 +23,7 @@ public sealed record AiServiceDefinition(
     string ModelSource,
     string? StaticModels = null)
 {
-    public bool SupportsApiKey => RequiresApiKey || Id == "custom-openai";
+    public bool SupportsApiKey => RequiresApiKey || Id is "custom-openai" or "magpie";
 }
 
 public static class AiServiceCatalog
@@ -39,6 +39,7 @@ public static class AiServiceCatalog
         new("gemini", "Gemini", true, false, false, "", "gemini-2.5-flash", "Static suggestions", "gemini-2.5-flash|gemini-2.5-flash-lite|gemini-2.5-pro|gemini-2.0-flash|gemini-1.5-flash|gemini-1.5-pro"),
         new("openrouter", "OpenRouter", true, true, false, "https://openrouter.ai/api/v1/chat/completions", "openrouter/free", "Live provider catalog"),
         new("orcarouter", "OrcaRouter", true, true, false, "https://api.orcarouter.ai/v1/chat/completions", "orcarouter/free", "Live provider catalog"),
+        new("magpie", "Magpie", false, true, false, "http://127.0.0.1:3425/v1/chat/completions", "", "Magpie gateway model catalog"),
         new("custom-openai", "Custom OpenAI-compatible", false, true, false, "http://localhost:1234/v1/chat/completions", "", "Manual model name"),
         new("claude-code", "Claude Code CLI", false, false, true, "", "sonnet", "CLI discovery on explicit request", "sonnet|haiku|opus"),
         new("codex", "Codex CLI", false, false, true, "", "", "CLI discovery on explicit request"),

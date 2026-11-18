@@ -11,6 +11,7 @@ public sealed class EasyDictCustomOpenAiProvider : ICorrectionProvider
     private const string CorrectedOpenTag = "[CORRECTED]";
     private const string CorrectedCloseTag = "[/CORRECTED]";
     private readonly GhostEditOpenAiService _service;
+    private readonly string _displayName;
     private readonly int _timeoutMs;
 
     public EasyDictCustomOpenAiProvider(
@@ -19,15 +20,17 @@ public sealed class EasyDictCustomOpenAiProvider : ICorrectionProvider
         string? apiKey,
         string model,
         CorrectionPromptOptions? promptOptions = null,
-        TimeSpan? timeout = null)
+        TimeSpan? timeout = null,
+        string displayName = "Custom OpenAI-compatible")
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(endpoint);
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
         _service = new GhostEditOpenAiService(httpClient ?? throw new ArgumentNullException(nameof(httpClient)), endpoint, apiKey ?? "", model, promptOptions ?? new CorrectionPromptOptions());
+        _displayName = displayName;
         _timeoutMs = (int)Math.Clamp((timeout ?? TimeSpan.FromSeconds(30)).TotalMilliseconds, 1_000, int.MaxValue);
     }
 
-    public string Name => _service.DisplayName;
+    public string Name => _displayName;
 
     public async Task<string> CorrectAsync(string text, CancellationToken cancellationToken)
     {

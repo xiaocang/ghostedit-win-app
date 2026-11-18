@@ -22,6 +22,8 @@ public static class EasyDictProviderFactory
 
         if (profile.Provider == "custom-openai")
             return new EasyDictCustomOpenAiProvider(http, profile.Endpoint, apiKey, profile.Model, prompt, timeout);
+        if (profile.Provider == "magpie")
+            return new EasyDictCustomOpenAiProvider(http, profile.Endpoint, apiKey, profile.Model, prompt, timeout, "Magpie");
 
         IGrammarCorrectionService service = profile.Provider switch
         {
