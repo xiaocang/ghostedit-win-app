@@ -28,14 +28,36 @@ internal sealed class PreviewWindow : Window
     private readonly string? _capturePath;
     private readonly string _capturePage;
     private readonly string? _resultFixturePath;
+    private readonly bool _openServiceSettingsForUiTest;
+    private readonly bool _allowModelRefreshInPreview;
+    private readonly double _settingsWidth;
+    private readonly double _settingsHeight;
+    private readonly TextBlock _inputDiagnostics = new()
+    {
+        Text = "Read-only foreground/input trace: waiting for a floater",
+        TextWrapping = TextWrapping.Wrap,
+    };
+    private readonly ScrollViewer _inputDiagnosticsScroll = new()
+    {
+        MaxHeight = 104,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        Margin = new Thickness(0, 0, 0, 12),
+    };
 
-    public PreviewWindow(SettingsStore store, GlobalHotkeyService hotkey, string? capturePath = null, string capturePage = "general", string? resultFixturePath = null)
+    public PreviewWindow(SettingsStore store, GlobalHotkeyService hotkey, string? capturePath = null, string capturePage = "general", string? resultFixturePath = null, bool openServiceSettingsForUiTest = false, bool allowModelRefreshInPreview = false, double settingsWidth = 900, double settingsHeight = 640)
     {
         _store = store;
         _hotkey = hotkey;
         _capturePath = capturePath;
         _capturePage = capturePage;
         _resultFixturePath = resultFixturePath;
+        _openServiceSettingsForUiTest = openServiceSettingsForUiTest;
+        _allowModelRefreshInPreview = allowModelRefreshInPreview;
+        _settingsWidth = settingsWidth;
+        _settingsHeight = settingsHeight;
+        System.Windows.Automation.AutomationProperties.SetName(_inputDiagnostics, "Popup input diagnostics");
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_inputDiagnostics, "PopupInputDiagnostics");
         Title = "GhostEdit — Developer UI Preview";
         Width = 560;
         Height = 640;
@@ -54,11 +76,15 @@ internal sealed class PreviewWindow : Window
         });
         root.Children.Add(new TextBlock
         {
-            Text = "Development-only preview. It uses temporary settings and synthetic text; no provider requests, startup registration, or system tray icon/config changes are made.",
+            Text = _allowModelRefreshInPreview
+                ? "Development-only preview with temporary settings. The explicit model-refresh option may read a model catalog from the selected CLI; Save, connection tests, correction requests, hotkey registration, and tray changes remain disabled."
+                : "Development-only preview. It uses temporary settings and synthetic text; no provider requests, startup registration, or system tray icon/config changes are made.",
             Margin = new Thickness(0, 8, 0, 20),
             TextWrapping = TextWrapping.Wrap,
             Foreground = new SolidColorBrush(Color.FromRgb(100, 103, 113)),
         });
+        _inputDiagnosticsScroll.Content = _inputDiagnostics;
+        root.Children.Add(_inputDiagnosticsScroll);
 
         var languageRow = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 0, 0, 14) };
         languageRow.Children.Add(new TextBlock
@@ -97,6 +123,13 @@ internal sealed class PreviewWindow : Window
             Margin = new Thickness(0, 0, 0, 8),
             FontWeight = FontWeights.Medium,
         });
+        root.Children.Add(new TextBlock
+        {
+            Text = "Loading uses one WebView SVG ghost with no background, border, or shadow. First-time WebView initialization may briefly appear blank. No changes follows the configured opacity; successful Copy briefly shows a green check.",
+            Margin = new Thickness(0, 0, 0, 8),
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = new SolidColorBrush(Color.FromRgb(100, 103, 113)),
+        });
         root.Children.Add(StateButton("Loading (sustained)", ShowLoading));
         root.Children.Add(StateButton("Quick response transition", ShowQuickResponse));
         root.Children.Add(StateButton("No changes", ShowUnchanged));
@@ -129,6 +162,13 @@ internal sealed class PreviewWindow : Window
         };
         if (_capturePath is not null)
             Loaded += async (_, _) => await CaptureSettingsAsync();
+        else if (_openServiceSettingsForUiTest)
+            Loaded += (_, _) =>
+            {
+                var settings = OpenSettings();
+                settings.SelectPreviewPage("service");
+                settings.ExpandPreviewProfileManagement();
+            };
     }
 
     private static Button StateButton(string title, Action show)
@@ -146,7 +186,9 @@ internal sealed class PreviewWindow : Window
             return _settingsWindow;
         }
 
-        _settingsWindow = new SettingsWindow(_store, _hotkey, _store.Load(), static _ => { }, previewOnly: true);
+        _settingsWindow = new SettingsWindow(_store, _hotkey, _store.Load(), static _ => { },
+            previewOnly: true, allowModelRefreshInPreview: _allowModelRefreshInPreview,
+            previewWidth: _settingsWidth, previewHeight: _settingsHeight);
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
         return _settingsWindow;
@@ -197,6 +239,8 @@ internal sealed class PreviewWindow : Window
         };
         return floater;
     }
+
+
 
     private void ShowLoading() => NewFloater().ShowLoading(new SelectedText("Synthetic selection", null), static () => { });
 

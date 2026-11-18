@@ -1,6 +1,7 @@
 using System.IO;
 using System.Net.Http;
 using System.Security;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -33,6 +34,7 @@ public sealed class SettingsWindow : Window
     private readonly Action<UserSettings> _onSaved;
     private readonly ApplicationOperationRegistry _operationRegistry;
     private readonly bool _previewOnly;
+    private readonly bool _allowModelRefreshInPreview;
     private UserSettings _currentSettings;
     private readonly ContentControl _pageHost = new();
     private readonly TextBox _endpoint = new();
@@ -61,10 +63,15 @@ public sealed class SettingsWindow : Window
     private readonly CheckBox _useAsDefault = new();
     private readonly TextBlock _modelHint = new();
     private readonly Button _refreshModels = new();
+    private readonly Button _probeMagpie = new();
     private readonly Button _testConnection = new();
     private Button? _addProfileButton;
     private Button? _saveButton;
     private readonly TextBlock _connectionStatus = new();
+    private readonly TextBlock _savedDefaultService = new();
+    private Expander? _customPromptOptions;
+    private Expander? _profileManagement;
+    private Expander? _advancedServiceOptions;
     private List<AiServiceProfile> _workingProfiles = [];
     private string _workingDefaultServiceId = "";
     private string? _editingProfileId;
@@ -75,6 +82,7 @@ public sealed class SettingsWindow : Window
     private CancellationTokenSource? _serviceOperationCancellation;
     private FrameworkElement? _endpointSettingRow;
     private FrameworkElement? _keySettingRow;
+    private FrameworkElement? _keyStatusSettingRow;
     private FrameworkElement? _executableSettingRow;
     private readonly Dictionary<string, Button> _navigation = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Name, string Glyph)> _navigationItems = new(StringComparer.Ordinal);
@@ -102,13 +110,15 @@ public sealed class SettingsWindow : Window
     private readonly string _interfaceLanguage;
 
     public SettingsWindow(SettingsStore store, GlobalHotkeyService hotkey, UserSettings settings, Action<UserSettings> onSaved,
-        bool previewOnly = false, ApplicationOperationRegistry? operationRegistry = null)
+        bool previewOnly = false, ApplicationOperationRegistry? operationRegistry = null, bool allowModelRefreshInPreview = false,
+        double? previewWidth = null, double? previewHeight = null)
     {
         _store = store;
         _hotkeyService = hotkey;
         _onSaved = onSaved;
         _operationRegistry = operationRegistry ?? new ApplicationOperationRegistry();
         _previewOnly = previewOnly;
+        _allowModelRefreshInPreview = previewOnly && allowModelRefreshInPreview;
         _currentSettings = SettingsStore.Normalize(settings);
         _interfaceLanguage = _currentSettings.InterfaceLanguage;
         _workingProfiles = _currentSettings.AiServices.ToList();
@@ -135,15 +145,24 @@ public sealed class SettingsWindow : Window
         _accentBrush = Brush(dark ? "#A5B4FC" : "#4F46E5");
 
         Title = T("Settings");
+        System.Windows.Automation.AutomationProperties.SetAutomationId(this, "GhostEditSettingsWindow");
+        System.Windows.Automation.AutomationProperties.SetName(this, T("Settings"));
         Icon = LoadGhostImage();
         Width = 900;
         Height = 640;
         MinWidth = 760;
         MinHeight = 540;
+        if (previewOnly)
+        {
+            Width = Math.Max(MinWidth, previewWidth ?? Width);
+            Height = Math.Max(MinHeight, previewHeight ?? Height);
+        }
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = _windowBrush;
         Foreground = _textBrush;
-        FontFamily = WindowsUiFontFamily();
+        var resolvedLanguage = AppText.Resolve(_interfaceLanguage);
+        FontFamily = WindowsUiFontFamily(resolvedLanguage);
+        Language = System.Windows.Markup.XmlLanguage.GetLanguage(resolvedLanguage);
         FontSize = 13;
 
         InitializeFields(_currentSettings);
@@ -154,10 +173,7 @@ public sealed class SettingsWindow : Window
 
         var heading = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(2, 0, 0, 12) };
         heading.Children.Add(new Image { Source = LoadGhostImage(), Width = 30, Height = 30, Stretch = System.Windows.Media.Stretch.Uniform, Margin = new Thickness(0, 1, 10, 0) });
-        var headingCopy = new StackPanel { VerticalAlignment = System.Windows.VerticalAlignment.Center };
-        headingCopy.Children.Add(new TextBlock { Text = T("Settings"), FontSize = 21, FontWeight = FontWeights.SemiBold, Foreground = _textBrush });
-        headingCopy.Children.Add(new TextBlock { Text = T("Tune GhostEdit to fit your writing workflow."), Margin = new Thickness(0, 2, 0, 0), Foreground = _mutedBrush, FontSize = 12 });
-        heading.Children.Add(headingCopy);
+        heading.Margin = new Thickness(2, 0, 0, 4);
         root.Children.Add(heading);
 
         var body = new Grid();
@@ -248,6 +264,8 @@ public sealed class SettingsWindow : Window
         SelectComboValue(_providerPicker, "custom-openai");
         _serviceSelector.SelectionChanged += (_, _) => SelectServiceProfile();
         _providerPicker.SelectionChanged += (_, _) => SelectProviderFromCatalog();
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_providerPicker, "AiProviderPicker");
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_serviceSelector, "AiConfiguredProfiles");
         _useAsDefault.Checked += (_, _) =>
         {
             if (!_loadingServiceControls && _editingProfileId is not null)
@@ -289,8 +307,7 @@ public sealed class SettingsWindow : Window
         {
             ("general", "General", "\uE713"),
             ("service", "AI service", "\uE945"),
-            ("shortcut", "Shortcut", "\uE765"),
-            ("behavior", "Behavior", "\uE7F4"),
+            ("behavior", "Appearance", "\uE7F4"),
             ("advanced", "Advanced", "\uE712"),
         };
         foreach (var item in items)
@@ -322,7 +339,7 @@ public sealed class SettingsWindow : Window
         var brand = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 0) };
         _navigationBrand = brand;
         brand.Children.Add(new Image { Source = LoadGhostImage(), Width = 19, Height = 19, Stretch = System.Windows.Media.Stretch.Uniform, Margin = new Thickness(0, 0, 6, 0) });
-        _navigationBrandLabel = new TextBlock { Text = "GhostEdit · Windows", FontSize = 10.5, Foreground = _mutedBrush, VerticalAlignment = System.Windows.VerticalAlignment.Center };
+        _navigationBrandLabel = new TextBlock { Text = "GhostEdit · Windows", FontSize = 12, Foreground = _mutedBrush, VerticalAlignment = System.Windows.VerticalAlignment.Center };
         brand.Children.Add(_navigationBrandLabel);
         nav.Children.Add(brand);
         return nav;
@@ -410,11 +427,16 @@ public sealed class SettingsWindow : Window
 
     private void BuildPages()
     {
-        _pages["general"] = BuildPage("General", "Choose the language and tone GhostEdit uses when editing your text.",
+        _pages["general"] = BuildPage("General", "Set your shortcut, writing preferences, and application options.",
+            MakeCard("Correction shortcut", "Select text in another app, then use this global shortcut. A shortcut conflict leaves the previous binding active.",
+                SettingRow("Global shortcut", "Click the field and press a key combination with at least one modifier.", StyleInput(_hotkeyField))),
             MakeCard("Writing preferences", "These options are included in the correction request.",
-                SettingRow("Interface language", "Choose System, 简体中文, or English. Applies when Settings is reopened.", _interfaceLanguagePicker),
                 SettingRow("Target language", "Auto keeps the language you wrote in. Choose another language to translate and correct.", _targetLanguage),
-                SettingRow("Tone", "Keep your voice, or choose a writing style.", _tonePreset)));
+                SettingRow("Tone", "Keep your voice, or choose a writing style.", _tonePreset),
+                CustomPromptExpander()),
+            MakeCard("Application", "Choose how GhostEdit appears and starts.",
+                SettingRow("Interface language", "Choose System, 简体中文, or English. Applies when Settings is reopened.", _interfaceLanguagePicker),
+                SettingRow("Launch at sign-in", "Start GhostEdit in the tray when you sign in to Windows.", _launchAtStartup)));
 
         var servicePicker = new StackPanel();
         servicePicker.Children.Add(StyleCombo(_providerPicker));
@@ -431,15 +453,24 @@ public sealed class SettingsWindow : Window
         var modelEditor = new StackPanel();
         modelEditor.Children.Add(StyleCombo(_model));
         _modelHint.Foreground = _mutedBrush;
-        _modelHint.FontSize = 11;
+        _modelHint.FontSize = 12;
         _modelHint.Margin = new Thickness(0, 5, 0, 0);
         modelEditor.Children.Add(_modelHint);
         _refreshModels.Margin = new Thickness(0, 6, 0, 0);
         modelEditor.Children.Add(_refreshModels);
-        var connectionEditor = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+        var connectionEditor = new WrapPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+        _probeMagpie.Content = T("Connect to Magpie");
+        _probeMagpie.Padding = new Thickness(10, 6, 10, 6);
+        _probeMagpie.Margin = new Thickness(0, 0, 8, 0);
+        _probeMagpie.Visibility = Visibility.Collapsed;
+        StyleButton(_probeMagpie, primary: false);
+        System.Windows.Automation.AutomationProperties.SetName(_probeMagpie, T("Connect to Magpie"));
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_probeMagpie, "ConnectMagpieButton");
+        _probeMagpie.Click += async (_, _) => await ProbeMagpieAsync();
+        connectionEditor.Children.Add(_probeMagpie);
         _testConnection.Content = T("Test connection");
         _testConnection.Padding = new Thickness(10, 6, 10, 6);
-        StyleButton(_testConnection, primary: true);
+        StyleButton(_testConnection, primary: false);
         _testConnection.Click += async (_, _) => await TestConnectionAsync();
         connectionEditor.Children.Add(_testConnection);
         _connectionStatus.Text = T("Not tested");
@@ -450,26 +481,50 @@ public sealed class SettingsWindow : Window
         _endpointSettingRow = SettingRow("Endpoint", "Shown for services that accept a custom endpoint.", StyleInput(_endpoint));
         _keySettingRow = SettingRow("API key", "Required only by services that use an API key.", StylePassword(_apiKey));
         _executableSettingRow = SettingRow("Executable path", "Optional explicit CLI executable path; blank uses PATH discovery.", StyleInput(_executablePath));
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_endpointSettingRow, "AiProviderEndpointRow");
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_keySettingRow, "AiProviderApiKeyRow");
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_executableSettingRow, "AiProviderExecutableRow");
+        _keyStatusSettingRow = SettingRow("Key status", "Saved keys are never displayed again.", _keyStatus);
+        _advancedServiceOptions = new Expander
+        {
+            Header = T("Advanced service options"),
+            IsExpanded = false,
+            Margin = new Thickness(0, 6, 0, 0),
+            Foreground = _textBrush,
+        };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_advancedServiceOptions, "AiAdvancedServiceExpander");
+        var advancedServiceContent = new StackPanel();
+        advancedServiceContent.Children.Add(_executableSettingRow);
+        _advancedServiceOptions.Content = advancedServiceContent;
+        _savedDefaultService.TextWrapping = TextWrapping.Wrap;
+        _savedDefaultService.Foreground = _mutedBrush;
+        _savedDefaultService.Margin = new Thickness(0, 0, 0, 8);
+        UpdateSavedDefaultServiceLabel();
+        _profileManagement = new Expander
+        {
+            Header = T("Profile management"),
+            IsExpanded = false,
+            Margin = new Thickness(0, 4, 0, 0),
+            Foreground = _textBrush,
+        };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_profileManagement, "AiProfileManagementExpander");
+        _profileManagement.Content = servicePicker;
         _pages["service"] = BuildPage("AI service", "Choose a supported service and configure its profile. Changes take effect after saving.",
             MakeCard("Provider profiles", "API keys are protected for this Windows account and never read back into the UI.",
-                SettingRow("AI service", "Choose from the supported service directory. Add another profile when you need a separate account or endpoint.", servicePicker),
                 profilePicker,
+                _savedDefaultService,
+                SettingRow("Use as default service", "This is the service used by the global correction shortcut.", _useAsDefault),
+                SettingRow("Connection", "Sends a short synthetic correction only when you click Test connection.", connectionEditor),
                 SettingRow("Name", "A label shown in the service list.", StyleInput(_serviceName)),
                 _endpointSettingRow,
                 SettingRow("Model", "Select a suggestion or enter a model identifier. Codex can be blank to use its CLI default.", modelEditor),
-                _executableSettingRow,
                 _keySettingRow,
-                SettingRow("Key status", "Saved keys are never displayed again.", _keyStatus),
-                SettingRow("Connection", "Sends a short synthetic correction only when you click Test connection.", connectionEditor),
-                SettingRow("Default service", "Use this provider for the global correction shortcut.", _useAsDefault)));
+                _keyStatusSettingRow,
+                _advancedServiceOptions,
+                _profileManagement));
 
-        _pages["shortcut"] = BuildPage("Shortcut", "Select text in another app, then use this global shortcut.",
-            MakeCard("Correction shortcut", "A shortcut conflict leaves the previous binding active.",
-                SettingRow("Global shortcut", "Click the field and press a key combination with at least one modifier.", StyleInput(_hotkeyField))));
-
-        _pages["behavior"] = BuildPage("Behavior", "Control how GhostEdit starts and how the floater appears.",
-            MakeCard("Startup and feedback", "These options take effect after saving.",
-                SettingRow("Launch at sign-in", "Start GhostEdit in the tray when you sign in to Windows.", _launchAtStartup),
+        _pages["behavior"] = BuildPage("Appearance & feedback", "Choose how GhostEdit looks and how it reports completed corrections.",
+            MakeCard("Feedback", "These options take effect after saving.",
                 SettingRow("Completion sound", "Play a short system sound after a correction finishes.", _playSound),
                 SettingRow("Completion notification", "Show a Windows tray notification when a result is ready.", _notifyOnSuccess)),
             MakeCard("Floater background", "This changes only the card background. Text and icons stay fully opaque.",
@@ -478,8 +533,7 @@ public sealed class SettingsWindow : Window
 
         _pages["advanced"] = BuildPage("Advanced", "Adjust request limits and optional diagnostics.",
             MakeCard("Request", "A timed-out request is discarded and shown as a failure.",
-                SettingRow("Request timeout", "Maximum time to wait for the configured service.", _timeout),
-                SettingRow("Custom instructions", "Additional guidance is appended to the selected tone and language contract.", PromptEditor())),
+                SettingRow("Request timeout", "Maximum time to wait for the configured service.", _timeout)),
             MakeCard("Diagnostics", "Logs contain event codes and timestamps only—never selected text, keys, or model responses.",
                 SettingRow("Enable diagnostic log", $"Writes safe event codes to %LOCALAPPDATA%\\GhostEdit\\logs.", _diagnosticLogging)));
     }
@@ -487,20 +541,22 @@ public sealed class SettingsWindow : Window
     private FrameworkElement BuildPage(string title, string description, params FrameworkElement[] cards)
     {
         var page = new StackPanel { Margin = new Thickness(0, 0, 8, 6) };
-        page.Children.Add(new TextBlock { Text = T(title), FontSize = 18, FontWeight = FontWeights.SemiBold, Foreground = _textBrush });
-        page.Children.Add(new TextBlock { Text = T(description), Foreground = _mutedBrush, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12) });
+        page.Children.Add(new TextBlock { Text = T(title), FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = _textBrush });
+        page.Children.Add(new TextBlock { Text = T(description), Foreground = _mutedBrush, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12) });
         foreach (var card in cards)
         {
             card.Margin = new Thickness(0, 0, 0, 9);
             page.Children.Add(card);
         }
-        return new ScrollViewer
+        var scrollViewer = new ScrollViewer
         {
             Content = page,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             CanContentScroll = false,
         };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(scrollViewer, "SettingsPageScrollViewer");
+        return scrollViewer;
     }
 
     private FrameworkElement StyleCombo(ComboBox combo)
@@ -512,7 +568,7 @@ public sealed class SettingsWindow : Window
         combo.Foreground = _textBrush;
         combo.BorderBrush = _lineBrush;
         combo.BorderThickness = new Thickness(1);
-        combo.FontSize = 12.5;
+        combo.FontSize = 13;
         combo.FontFamily = FontFamily;
         combo.VerticalContentAlignment = System.Windows.VerticalAlignment.Center;
         combo.Focusable = true;
@@ -839,17 +895,21 @@ public sealed class SettingsWindow : Window
         var definition = AiServiceCatalog.Get(provider);
         _endpointSettingRow!.Visibility = definition.UsesEndpoint ? Visibility.Visible : Visibility.Collapsed;
         _keySettingRow!.Visibility = definition.SupportsApiKey ? Visibility.Visible : Visibility.Collapsed;
+        _keyStatusSettingRow!.Visibility = definition.SupportsApiKey ? Visibility.Visible : Visibility.Collapsed;
         _executableSettingRow!.Visibility = definition.UsesExecutablePath ? Visibility.Visible : Visibility.Collapsed;
         _modelHint.Text = definition.ModelSource switch
         {
             "Live provider catalog" => T("Refresh loads this provider’s current catalog."),
+            "Magpie gateway model catalog" => T("Refresh loads enabled Magpie models and route groups; keep the selected ID unchanged."),
             "Refresh from running server" => T("Refresh contacts the configured, already-running Ollama service; it does not start or download models."),
             "CLI discovery on explicit request" => provider == "codex"
                 ? T("Blank uses the Codex CLI default.")
                 : T("Refresh reads model suggestions from the installed CLI. It does not send a correction request."),
             _ => T("Model list: {0}. You can enter a model name manually.", definition.ModelSource.ToLowerInvariant()),
         };
-        _refreshModels.IsEnabled = !_previewOnly && definition.ModelSource is "Live provider catalog" or "Refresh from running server" or "Static suggestions" or "CLI discovery on explicit request";
+        _refreshModels.IsEnabled = (!_previewOnly || _allowModelRefreshInPreview) && definition.ModelSource is "Live provider catalog" or "Refresh from running server" or "Static suggestions" or "CLI discovery on explicit request";
+        _probeMagpie.Visibility = provider == "magpie" ? Visibility.Visible : Visibility.Collapsed;
+        _probeMagpie.IsEnabled = !_previewOnly && !_serviceBusy;
     }
 
     private List<AiServiceProfile> FlushSelectedProfile(List<AiServiceProfile> profiles)
@@ -876,7 +936,7 @@ public sealed class SettingsWindow : Window
     private async Task RefreshModelsAsync()
     {
         if (_serviceBusy || _windowClosed) return;
-        if (_previewOnly) { _status.Text = T("Model refresh is disabled in developer preview."); return; }
+        if (_previewOnly && !_allowModelRefreshInPreview) { _status.Text = T("Model refresh is disabled in developer preview."); return; }
         var profiles = FlushSelectedProfile(_workingProfiles);
         var profile = profiles.FirstOrDefault(p => p.Id == _editingProfileId);
         if (profile is null) return;
@@ -974,6 +1034,77 @@ public sealed class SettingsWindow : Window
         }
     }
 
+    private async Task ProbeMagpieAsync()
+    {
+        if (_serviceBusy || _windowClosed) return;
+        if (_previewOnly) { _connectionStatus.Text = T("Magpie probing is disabled in developer preview."); return; }
+
+        var profiles = FlushSelectedProfile(_workingProfiles);
+        var profile = profiles.FirstOrDefault(p => p.Id == _editingProfileId);
+        if (profile is null) { _connectionStatus.Text = T("Add this profile first."); return; }
+        if (profile.Provider != "magpie") return;
+
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(_windowLifetime.Token);
+        operation.CancelAfter(TimeSpan.FromSeconds(20));
+        using var operationLease = _operationRegistry.Track(operation);
+        _serviceOperationCancellation = operation;
+        try
+        {
+            SetServiceBusy(true);
+            _connectionStatus.Text = T("Probing Magpie…");
+            _connectionStatus.Foreground = _mutedBrush;
+
+            using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+            using var response = await http.GetAsync(EasyDictModelCatalog.GetMagpieProbeEndpoint(profile.Endpoint), operation.Token);
+            response.EnsureSuccessStatusCode();
+            await using var responseStream = await response.Content.ReadAsStreamAsync(operation.Token);
+            using var document = await JsonDocument.ParseAsync(responseStream, cancellationToken: operation.Token);
+            if (!document.RootElement.TryGetProperty("name", out var name) ||
+                !string.Equals(name.GetString(), "magpie", StringComparison.OrdinalIgnoreCase))
+            {
+                _connectionStatus.Text = T("The endpoint did not identify as Magpie.");
+                _connectionStatus.Foreground = Brush("#D24B4B");
+                return;
+            }
+
+            var names = await EasyDictModelCatalog.FetchAsync(http, profile, _store.ReadServiceApiKey(profile), operation.Token);
+            if (_windowClosed) return;
+            _model.Items.Clear();
+            foreach (var id in names.Distinct(StringComparer.OrdinalIgnoreCase))
+                _model.Items.Add(new ComboBoxItem { Content = id, Tag = id });
+            _model.Text = profile.Model;
+            _connectionStatus.Text = names.Count == 0
+                ? T("Connected to Magpie, but no models or route groups are enabled.")
+                : T("Connected to Magpie; loaded {0} model and route group options.", names.Count);
+            _connectionStatus.Foreground = Brush("#3A9A61");
+        }
+        catch (OperationCanceledException)
+        {
+            if (!_windowClosed)
+            {
+                _connectionStatus.Text = _windowLifetime.IsCancellationRequested ? "" : T("Timed out");
+                _connectionStatus.Foreground = Brush("#CF8A27");
+            }
+        }
+        catch
+        {
+            if (!_windowClosed)
+            {
+                _connectionStatus.Text = T("Could not connect to Magpie; check the endpoint and access key.");
+                _connectionStatus.Foreground = Brush("#D24B4B");
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_serviceOperationCancellation, operation)) _serviceOperationCancellation = null;
+            if (!_windowClosed)
+            {
+                SetServiceBusy(false);
+                UpdateServiceCapabilities(SelectedComboTag(_providerPicker, "custom-openai"));
+            }
+        }
+    }
+
     private string ConnectionFailure(string provider, Easydict.TranslationService.TranslationException exception)
     {
         if (provider != "codex") return T("Request failed; check the endpoint, model, and credentials.");
@@ -1002,16 +1133,17 @@ public sealed class SettingsWindow : Window
         _apiKey.IsEnabled = !busy;
         _useAsDefault.IsEnabled = !busy;
         _addProfileButton?.SetCurrentValue(IsEnabledProperty, !busy);
+        _probeMagpie.IsEnabled = !busy && !_previewOnly && SelectedComboTag(_providerPicker, "custom-openai") == "magpie";
         _saveButton?.SetCurrentValue(IsEnabledProperty, !busy && !_previewOnly);
-        _refreshModels.IsEnabled = !busy && !_previewOnly && (AiServiceCatalog.Get(SelectedComboTag(_providerPicker, "custom-openai")).ModelSource is "Live provider catalog" or "Refresh from running server" or "Static suggestions" or "CLI discovery on explicit request");
+        _refreshModels.IsEnabled = !busy && (!_previewOnly || _allowModelRefreshInPreview) && (AiServiceCatalog.Get(SelectedComboTag(_providerPicker, "custom-openai")).ModelSource is "Live provider catalog" or "Refresh from running server" or "Static suggestions" or "CLI discovery on explicit request");
         _testConnection.IsEnabled = !busy && !_previewOnly;
     }
 
     private Border MakeCard(string title, string description, params FrameworkElement[] rows)
     {
         var content = new StackPanel();
-        content.Children.Add(new TextBlock { Text = T(title), FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = _textBrush });
-        content.Children.Add(new TextBlock { Text = T(description), FontSize = 10.5, Foreground = _mutedBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 6) });
+        content.Children.Add(new TextBlock { Text = T(title), FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = _textBrush });
+        content.Children.Add(new TextBlock { Text = T(description), FontSize = 12, Foreground = _mutedBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 6) });
         foreach (var row in rows) content.Children.Add(row);
         return new Border
         {
@@ -1030,31 +1162,112 @@ public sealed class SettingsWindow : Window
         if (control is CheckBox checkBox) StyleCheckBox(checkBox);
         var grid = new Grid { Margin = new Thickness(0, 5, 0, 4) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(242) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var text = new StackPanel { Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = System.Windows.VerticalAlignment.Center };
-        text.Children.Add(new TextBlock { Text = T(title), Foreground = _textBrush, FontWeight = FontWeights.Medium });
-        text.Children.Add(new TextBlock { Text = T(subtitle), Foreground = _mutedBrush, FontSize = 10.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
-        grid.Children.Add(text);
+        text.Children.Add(new TextBlock { Text = T(title), Foreground = _textBrush });
+        text.Children.Add(new TextBlock { Text = T(subtitle), Foreground = _mutedBrush, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+        if (control is not CheckBox) grid.Children.Add(text);
         if (control is FrameworkElement frameworkElement)
         {
             frameworkElement.VerticalAlignment = System.Windows.VerticalAlignment.Center;
             frameworkElement.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
         }
-        Grid.SetColumn(control, 1);
-        grid.Children.Add(control);
+        var isLongEditor = control is TextBox textBox && textBox.AcceptsReturn;
+        if (control is CheckBox toggle)
+        {
+            toggle.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
+            toggle.MinHeight = 36;
+            toggle.Margin = new Thickness(0, 2, 0, 2);
+            toggle.Content = new StackPanel
+            {
+                Children =
+                {
+                    new TextBlock { Text = T(title), Foreground = _textBrush },
+                    new TextBlock { Text = T(subtitle), Foreground = _mutedBrush, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) },
+                },
+            };
+            toggle.Padding = new Thickness(6, 3, 6, 3);
+            toggle.HorizontalContentAlignment = System.Windows.HorizontalAlignment.Left;
+            Grid.SetColumnSpan(toggle, 2);
+            grid.Children.Add(toggle);
+        }
+        else
+        {
+            Grid.SetRow(control, 1);
+            Grid.SetColumn(control, 1);
+            Grid.SetColumnSpan(text, 1);
+            Grid.SetRow(text, 0);
+        }
+        if (control is not CheckBox) grid.Children.Add(control);
+        grid.SizeChanged += (_, _) =>
+        {
+            var narrow = grid.ActualWidth < 680;
+            grid.ColumnDefinitions[0].Width = narrow ? new GridLength(1, GridUnitType.Star) : new GridLength(0.58, GridUnitType.Star);
+            grid.ColumnDefinitions[1].Width = narrow ? new GridLength(0) : new GridLength(0.42, GridUnitType.Star);
+            if (control is not CheckBox && !isLongEditor)
+            {
+                Grid.SetRow(control, narrow ? 1 : 0);
+                Grid.SetColumn(control, narrow ? 0 : 1);
+                Grid.SetColumnSpan(control, narrow ? 2 : 1);
+                Grid.SetRow(text, 0);
+                Grid.SetColumnSpan(text, narrow ? 2 : 1);
+            }
+            if (control is CheckBox)
+                Grid.SetColumnSpan(control, 2);
+        };
         var border = new Border { BorderBrush = _lineBrush, BorderThickness = new Thickness(0, 0, 0, 1), Child = grid };
         border.Margin = new Thickness(0, 0, 0, 1);
         return border;
+    }
+
+    private FrameworkElement CustomPromptExpander()
+    {
+        var promptHeader = new StackPanel();
+        var promptHeaderTitle = new TextBlock { Text = T("Custom instructions"), Foreground = _textBrush };
+        var promptHeaderStatus = new TextBlock
+        {
+            Text = string.IsNullOrWhiteSpace(_customPrompt.Text) ? T("No custom instructions") : T("Custom instructions are set"),
+            Foreground = _mutedBrush,
+            FontSize = 11,
+            Margin = new Thickness(0, 2, 0, 0),
+        };
+        promptHeader.Children.Add(promptHeaderTitle);
+        promptHeader.Children.Add(promptHeaderStatus);
+        _customPrompt.TextChanged += (_, _) =>
+            promptHeaderStatus.Text = string.IsNullOrWhiteSpace(_customPrompt.Text) ? T("No custom instructions") : T("Custom instructions are set");
+        _customPromptOptions = new Expander
+        {
+            Header = promptHeader,
+            IsExpanded = false,
+            Foreground = _textBrush,
+            Margin = new Thickness(0, 5, 0, 4),
+        };
+        var promptContent = new StackPanel();
+        promptContent.Children.Add(PromptEditor());
+        _customPromptOptions.Content = promptContent;
+        return _customPromptOptions;
+    }
+
+    private void UpdateSavedDefaultServiceLabel()
+    {
+        var profile = _currentSettings.AiServices.FirstOrDefault(item => item.Id == _currentSettings.DefaultServiceId);
+        _savedDefaultService.Text = profile is null
+            ? T("Saved default service: none")
+            : T("Saved default service: {0} · {1}", profile.Name, AiServiceCatalog.Get(profile.Provider).Name);
     }
 
     private FrameworkElement OpacityRow()
     {
         var grid = new Grid { Margin = new Thickness(0, 8, 0, 7) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(260) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var text = new StackPanel();
-        text.Children.Add(new TextBlock { Text = T("Background opacity"), Foreground = _textBrush, FontWeight = FontWeights.Medium });
-        text.Children.Add(new TextBlock { Text = T("Lower values let more of the desktop show through."), Foreground = _mutedBrush, FontSize = 11, Margin = new Thickness(0, 3, 0, 0) });
+        text.Children.Add(new TextBlock { Text = T("Background opacity"), Foreground = _textBrush });
+        text.Children.Add(new TextBlock { Text = T("Lower values let more of the desktop show through."), Foreground = _mutedBrush, FontSize = 12, Margin = new Thickness(0, 3, 0, 0) });
         grid.Children.Add(text);
         var controls = new Grid { VerticalAlignment = System.Windows.VerticalAlignment.Center };
         controls.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -1067,6 +1280,15 @@ public sealed class SettingsWindow : Window
         controls.Children.Add(_opacityValue);
         Grid.SetColumn(controls, 1);
         grid.Children.Add(controls);
+        grid.SizeChanged += (_, _) =>
+        {
+            var narrow = grid.ActualWidth < 680;
+            Grid.SetColumn(text, 0);
+            Grid.SetColumnSpan(text, narrow ? 2 : 1);
+            Grid.SetColumn(controls, narrow ? 0 : 1);
+            Grid.SetRow(controls, narrow ? 1 : 0);
+            Grid.SetColumnSpan(controls, narrow ? 2 : 1);
+        };
         return new Border { BorderBrush = _lineBrush, BorderThickness = new Thickness(0, 0, 0, 1), Child = grid, Margin = new Thickness(0, 0, 0, 1) };
     }
 
@@ -1074,8 +1296,11 @@ public sealed class SettingsWindow : Window
     {
         var grid = new Grid { Margin = new Thickness(0, 11, 0, 7) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(260) });
-        grid.Children.Add(new TextBlock { Text = T("Preview"), Foreground = _mutedBrush, VerticalAlignment = System.Windows.VerticalAlignment.Center });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var label = new TextBlock { Text = T("Preview"), Foreground = _mutedBrush, VerticalAlignment = System.Windows.VerticalAlignment.Center };
+        grid.Children.Add(label);
         _opacityPreviewText.Text = T("GhostEdit correction preview");
         _opacityPreviewText.Foreground = _textBrush;
         _opacityPreviewText.Margin = new Thickness(12, 9, 12, 9);
@@ -1085,6 +1310,16 @@ public sealed class SettingsWindow : Window
         _opacityPreview.CornerRadius = new CornerRadius(7);
         Grid.SetColumn(_opacityPreview, 1);
         grid.Children.Add(_opacityPreview);
+        grid.SizeChanged += (_, _) =>
+        {
+            var narrow = grid.ActualWidth < 680;
+            Grid.SetRow(_opacityPreview, narrow ? 1 : 0);
+            Grid.SetColumn(_opacityPreview, narrow ? 0 : 1);
+            Grid.SetColumnSpan(_opacityPreview, narrow ? 2 : 1);
+            Grid.SetRow(label, 0);
+            Grid.SetColumn(label, 0);
+            Grid.SetColumnSpan(label, narrow ? 2 : 1);
+        };
         return grid;
     }
 
@@ -1112,7 +1347,7 @@ public sealed class SettingsWindow : Window
         box.BorderThickness = new Thickness(1);
         box.Padding = new Thickness(9, 5, 9, 5);
         box.VerticalContentAlignment = System.Windows.VerticalAlignment.Center;
-        box.FontSize = 12.5;
+        box.FontSize = 13;
         if (box.MinHeight < 32) box.MinHeight = 32;
         box.Template = MagpieTextBoxTemplate();
         return box;
@@ -1125,7 +1360,7 @@ public sealed class SettingsWindow : Window
         box.BorderBrush = _lineBrush;
         box.BorderThickness = new Thickness(1);
         box.Padding = new Thickness(9, 5, 9, 5);
-        box.FontSize = 12.5;
+        box.FontSize = 13;
         box.MinHeight = 32;
         box.Template = MagpiePasswordBoxTemplate();
         return box;
@@ -1165,9 +1400,17 @@ public sealed class SettingsWindow : Window
         checkBox.Padding = new Thickness(0);
         checkBox.MinHeight = 28;
         checkBox.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
-        var root = new FrameworkElementFactory(typeof(StackPanel));
-        root.SetValue(StackPanel.OrientationProperty, System.Windows.Controls.Orientation.Horizontal);
-        root.SetValue(FrameworkElement.VerticalAlignmentProperty, System.Windows.VerticalAlignment.Center);
+        var root = new FrameworkElementFactory(typeof(Grid), "Layout");
+        root.SetValue(FrameworkElement.HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Stretch);
+        root.SetValue(FrameworkElement.VerticalAlignmentProperty, System.Windows.VerticalAlignment.Stretch);
+        root.AddHandler(FrameworkElement.LoadedEvent, new RoutedEventHandler((sender, _) =>
+        {
+            if (sender is Grid layout && layout.ColumnDefinitions.Count == 0)
+            {
+                layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            }
+        }));
         var indicator = new FrameworkElementFactory(typeof(Border), "Indicator");
         indicator.SetValue(FrameworkElement.WidthProperty, 17d);
         indicator.SetValue(FrameworkElement.HeightProperty, 17d);
@@ -1189,11 +1432,14 @@ public sealed class SettingsWindow : Window
         mark.SetValue(UIElement.RenderTransformProperty, new ScaleTransform(0.75, 0.75));
         mark.SetValue(UIElement.VisibilityProperty, Visibility.Collapsed);
         indicator.AppendChild(mark);
+        indicator.SetValue(Grid.ColumnProperty, 0);
         root.AppendChild(indicator);
         var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
         presenter.SetBinding(ContentPresenter.ContentProperty, new System.Windows.Data.Binding("Content") { RelativeSource = RelativeSource.TemplatedParent });
         presenter.SetBinding(ContentPresenter.ContentTemplateProperty, new System.Windows.Data.Binding("ContentTemplate") { RelativeSource = RelativeSource.TemplatedParent });
         presenter.SetValue(ContentPresenter.VerticalAlignmentProperty, System.Windows.VerticalAlignment.Center);
+        presenter.SetValue(FrameworkElement.HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Stretch);
+        presenter.SetValue(Grid.ColumnProperty, 1);
         root.AppendChild(presenter);
         var template = new ControlTemplate(typeof(CheckBox)) { VisualTree = root };
         var selected = new Trigger { Property = ToggleButton.IsCheckedProperty, Value = true };
@@ -1230,8 +1476,8 @@ public sealed class SettingsWindow : Window
             BorderBrush = primary ? _accentBrush : _lineBrush,
             BorderThickness = new Thickness(1),
             Cursor = System.Windows.Input.Cursors.Hand,
-            FontWeight = FontWeights.Medium,
-            FontSize = 12.5,
+            FontWeight = FontWeights.Normal,
+            FontSize = 13,
             MinHeight = 32,
         };
         button.Template = RoundedButtonTemplate(7, primary);
@@ -1243,8 +1489,8 @@ public sealed class SettingsWindow : Window
         if (button.Content is string title) button.Content = T(title);
         button.Padding = new Thickness(10, 5, 10, 5);
         button.MinHeight = 32;
-        button.FontSize = 12.5;
-        button.FontWeight = FontWeights.Medium;
+        button.FontSize = 13;
+        button.FontWeight = FontWeights.Normal;
         button.Foreground = primary ? _accentForegroundBrush : _textBrush;
         button.Background = primary ? _accentBrush : _cardBrush;
         button.BorderBrush = primary ? _accentBrush : _lineBrush;
@@ -1384,6 +1630,16 @@ public sealed class SettingsWindow : Window
         SelectPage(id, animate: false);
     }
 
+    internal void ExpandPreviewProfileManagement()
+    {
+        if (_previewOnly && _profileManagement is not null)
+        {
+            _profileManagement.IsExpanded = true;
+            if (_advancedServiceOptions is not null)
+                _advancedServiceOptions.IsExpanded = true;
+        }
+    }
+
     private void CaptureHotkey(object sender, KeyEventArgs e)
     {
         e.Handled = true;
@@ -1483,6 +1739,7 @@ public sealed class SettingsWindow : Window
 
             var interfaceLanguageChanged = updated.InterfaceLanguage != _currentSettings.InterfaceLanguage;
             _currentSettings = updated;
+            UpdateSavedDefaultServiceLabel();
             _workingDefaultServiceId = updated.DefaultServiceId;
             _workingProfiles = updated.AiServices.ToList();
             RebuildServiceSelector(_editingProfileId);
@@ -1572,13 +1829,16 @@ public sealed class SettingsWindow : Window
         return image;
     }
 
-    private static System.Windows.Media.FontFamily WindowsUiFontFamily()
+    private static System.Windows.Media.FontFamily WindowsUiFontFamily(string language)
     {
         var installed = System.Windows.Media.Fonts.SystemFontFamilies
             .ToDictionary(family => family.Source, StringComparer.OrdinalIgnoreCase);
-        foreach (var preferred in new[] { "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei" })
+        var preferredFamilies = string.Equals(language, AppText.SimplifiedChinese, StringComparison.OrdinalIgnoreCase)
+            ? new[] { "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI" }
+            : new[] { "Segoe UI", "Segoe UI Variable Text" };
+        foreach (var preferred in preferredFamilies)
             if (installed.TryGetValue(preferred, out var family)) return family;
-        return new System.Windows.Media.FontFamily("Segoe UI");
+        return new System.Windows.Media.FontFamily(preferredFamilies[^1]);
     }
 
     private FrameworkElement ProviderIdentity(string providerId, string label)
