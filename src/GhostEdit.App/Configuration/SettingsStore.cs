@@ -98,7 +98,7 @@ public sealed class SettingsStore
         TargetLanguage = SettingsOptions.Languages.ContainsKey(language) ? language : "auto",
         TonePreset = SettingsOptions.TonePresets.ContainsKey(tone) ? tone : "default",
         InterfaceLanguage = AppText.IsSupported(interfaceLanguage) ? interfaceLanguage : AppText.SystemLanguage,
-        FloaterOpacity = double.IsFinite(settings.FloaterOpacity) ? Math.Clamp(settings.FloaterOpacity, 0.10, 1.0) : 0.10,
+        FloaterOpacity = double.IsFinite(settings.FloaterOpacity) ? Math.Clamp(settings.FloaterOpacity, 0.0, 1.0) : 0.10,
         RequestTimeoutSeconds = Math.Clamp(settings.RequestTimeoutSeconds, 10, 120),
         CustomPrompt = (settings.CustomPrompt ?? "").Trim(),
         AiServices = services,

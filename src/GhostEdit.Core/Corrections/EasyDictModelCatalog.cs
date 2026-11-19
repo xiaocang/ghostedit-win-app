@@ -2,11 +2,18 @@ using Easydict.TranslationService.Services;
 using Easydict.TranslationService.Services.ModelCatalog;
 using Easydict.TranslationService.Services.AgentCli;
 using GhostEdit.Core.Configuration;
+using System.Text.Json;
 
 namespace GhostEdit.Core.Corrections;
 
 public static class EasyDictModelCatalog
 {
+    public sealed record OllamaCatalogResult(
+        IReadOnlyList<string> Models,
+        int LocalModelCount,
+        int CloudModelCount,
+        bool CloudCatalogAvailable);
+
     public static async Task<IReadOnlyList<string>> FetchAsync(HttpClient http, AiServiceProfile profile, string apiKey,
         CancellationToken cancellationToken = default)
     {
@@ -39,10 +46,7 @@ public static class EasyDictModelCatalog
 
         if (profile.Provider == "ollama")
         {
-            var service = new OllamaService(http);
-            service.Configure(profile.Endpoint, profile.Model);
-            await service.RefreshLocalModelsAsync(cancellationToken).ConfigureAwait(false);
-            return service.AvailableModels;
+            return (await FetchOllamaModelsAsync(http, profile, cancellationToken).ConfigureAwait(false)).Models;
         }
         return AiServiceCatalog.Get(profile.Provider).StaticModels?.Split('|', StringSplitOptions.RemoveEmptyEntries) ?? [];
     }
@@ -80,6 +84,62 @@ public static class EasyDictModelCatalog
             UserName = "",
             Password = "",
         }.Uri.AbsoluteUri;
+    }
+
+    public static async Task<OllamaCatalogResult> FetchOllamaModelsAsync(
+        HttpClient http,
+        AiServiceProfile profile,
+        CancellationToken cancellationToken = default)
+    {
+        var service = new OllamaService(http);
+        service.Configure(profile.Endpoint, profile.Model);
+        await service.RefreshLocalModelsAsync(cancellationToken).ConfigureAwait(false);
+        var localModels = service.AvailableModels
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        IReadOnlyList<string> cloudModels;
+        try
+        {
+            using var response = await http.GetAsync("https://ollama.com/api/tags", cancellationToken).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            await using var content = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            using var document = await JsonDocument.ParseAsync(content, cancellationToken: cancellationToken).ConfigureAwait(false);
+            cloudModels = document.RootElement.TryGetProperty("models", out var models)
+                ? models.EnumerateArray()
+                    .Select(item => item.TryGetProperty("name", out var name) ? name.GetString() : null)
+                    .OfType<string>()
+                    .Where(name => !string.IsNullOrWhiteSpace(name))
+                    .Select(ToOllamaCloudModelId)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray()
+                : [];
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or TaskCanceledException)
+        {
+            return new OllamaCatalogResult(localModels, localModels.Length, 0, CloudCatalogAvailable: false);
+        }
+
+        var allModels = localModels.Concat(cloudModels)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        return new OllamaCatalogResult(allModels, localModels.Length, cloudModels.Count, CloudCatalogAvailable: true);
+    }
+
+    private static string ToOllamaCloudModelId(string modelId)
+    {
+        var trimmed = modelId.Trim();
+        if (trimmed.EndsWith(":cloud", StringComparison.OrdinalIgnoreCase))
+            return trimmed;
+
+        var tagSeparator = trimmed.LastIndexOf(':');
+        var modelName = tagSeparator > trimmed.LastIndexOf('/') ? trimmed[..tagSeparator] : trimmed;
+        return modelName + ":cloud";
     }
 
     private static T Configure<T>(T service, Action<T> configure) { configure(service); return service; }

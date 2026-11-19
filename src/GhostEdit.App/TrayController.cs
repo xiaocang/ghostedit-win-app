@@ -79,6 +79,7 @@ public sealed class TrayController : IDisposable
         if (_settingsWindow is { IsVisible: true }) _settingsWindow.Hide();
         _floater?.Close();
 
+        var selectionWindow = GetAncestor(GetForegroundWindow(), GaRoot);
         var read = SelectionReader.ReadFocusedSelection();
         if (read.Status != SelectionReadStatus.Success || read.Selection is null)
         {
@@ -102,7 +103,7 @@ public sealed class TrayController : IDisposable
         var id = _generation.Begin();
         var settings = _settings;
         _floater = new CorrectionFloater(_settings.FloaterOpacity, _settings.InterfaceLanguage);
-        _floater.ShowLoading(read.Selection, () => CancelRequest(id));
+        _floater.ShowLoading(read.Selection, () => CancelRequest(id), selectionWindow);
         DiagnosticLogger.Write(settings.DiagnosticLogging, "correction.started");
         _ = _activeCorrection.Start(token => RunCorrectionAsync(read.Selection.Text, id, token, settings, serviceProfile, apiKey));
     }
@@ -156,10 +157,23 @@ public sealed class TrayController : IDisposable
     private void OnCorrectionSucceeded(UserSettings settings, bool unchanged)
     {
         DiagnosticLogger.Write(settings.DiagnosticLogging, unchanged ? "correction.unchanged" : "correction.corrected");
-        if (settings.PlaySoundOnSuccess) System.Media.SystemSounds.Asterisk.Play();
+        if (!unchanged && settings.PlaySoundOnSuccess) PlayGlassLikeSuccessSound();
         if (settings.NotifyOnSuccess)
             _tray.ShowBalloonTip(3000, "GhostEdit", AppText.Get(unchanged ? "No changes needed." : "Correction is ready to copy.", settings.InterfaceLanguage), Forms.ToolTipIcon.Info);
     }
+
+    private static void PlayGlassLikeSuccessSound()
+    {
+        // Use Windows' gentle notification sound, which is closer to macOS Glass
+        // than the louder Asterisk alert. Fall back if this sound alias is unset.
+        if (!PlaySound("Notification.Default", IntPtr.Zero, PlaySoundAlias | PlaySoundAsync))
+            System.Media.SystemSounds.Asterisk.Play();
+    }
+
+    private const uint PlaySoundAsync = 0x0001;
+    private const uint PlaySoundAlias = 0x00010000;
+    [System.Runtime.InteropServices.DllImport("winmm.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern bool PlaySound(string sound, IntPtr module, uint flags);
 
     private void ShowError(string message)
     {
@@ -186,6 +200,10 @@ public sealed class TrayController : IDisposable
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
     }
+
+    private const uint GaRoot = 2;
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
 
     private void RefreshTrayMenuLanguage()
     {

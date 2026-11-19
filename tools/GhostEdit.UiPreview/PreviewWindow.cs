@@ -32,6 +32,7 @@ internal sealed class PreviewWindow : Window
     private readonly bool _allowModelRefreshInPreview;
     private readonly double _settingsWidth;
     private readonly double _settingsHeight;
+    private readonly List<string> _inputDiagnosticLines = [];
     private readonly TextBlock _inputDiagnostics = new()
     {
         Text = "Read-only foreground/input trace: waiting for a floater",
@@ -232,6 +233,7 @@ internal sealed class PreviewWindow : Window
         _floater?.Close();
         var settings = _store.Load();
         var floater = new CorrectionFloater(settings.FloaterOpacity, settings.InterfaceLanguage);
+        floater.InputDiagnostic += AppendInputDiagnostic;
         _floater = floater;
         floater.Closed += (_, _) =>
         {
@@ -240,7 +242,17 @@ internal sealed class PreviewWindow : Window
         return floater;
     }
 
-
+    private void AppendInputDiagnostic(string message)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            _inputDiagnosticLines.Add($"{DateTime.Now:HH:mm:ss.fff} {message}");
+            if (_inputDiagnosticLines.Count > 48)
+                _inputDiagnosticLines.RemoveAt(0);
+            _inputDiagnostics.Text = "Read-only GetForegroundWindow / input trace" + Environment.NewLine + string.Join(Environment.NewLine, _inputDiagnosticLines);
+            _inputDiagnosticsScroll.ScrollToEnd();
+        });
+    }
 
     private void ShowLoading() => NewFloater().ShowLoading(new SelectedText("Synthetic selection", null), static () => { });
 
