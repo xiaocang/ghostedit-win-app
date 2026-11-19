@@ -83,18 +83,20 @@ public sealed class SettingsStoreTests
     }
 
     [Theory]
+    [InlineData(0.0, 0.0)]
     [InlineData(0.10, 0.10)]
     [InlineData(0.42, 0.42)]
-    [InlineData(0.05, 0.10)]
-    public void Normalize_UsesTenPercentFloorAndPreservesExplicitOpacity(double input, double expected)
+    [InlineData(-0.05, 0.0)]
+    public void Normalize_AllowsTransparentBackgroundAndPreservesOpacity(double input, double expected)
     {
         Assert.Equal(expected, SettingsStore.Normalize(new UserSettings { FloaterOpacity = input }).FloaterOpacity);
     }
 
     [Theory]
+    [InlineData(0.0)]
     [InlineData(0.10)]
     [InlineData(0.42)]
-    public void SaveAndReload_PreservesTenPercentDefaultAndExistingExplicitOpacity(double opacity)
+    public void SaveAndReload_PreservesTransparentDefaultAndExistingExplicitOpacity(double opacity)
     {
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "settings.json");
