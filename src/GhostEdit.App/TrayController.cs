@@ -79,6 +79,7 @@ public sealed class TrayController : IDisposable
         if (_settingsWindow is { IsVisible: true }) _settingsWindow.Hide();
         _floater?.Close();
 
+        var selectionWindow = GetAncestor(GetForegroundWindow(), GaRoot);
         var read = SelectionReader.ReadFocusedSelection();
         if (read.Status != SelectionReadStatus.Success || read.Selection is null)
         {
@@ -102,7 +103,7 @@ public sealed class TrayController : IDisposable
         var id = _generation.Begin();
         var settings = _settings;
         _floater = new CorrectionFloater(_settings.FloaterOpacity, _settings.InterfaceLanguage);
-        _floater.ShowLoading(read.Selection, () => CancelRequest(id));
+        _floater.ShowLoading(read.Selection, () => CancelRequest(id), selectionWindow);
         DiagnosticLogger.Write(settings.DiagnosticLogging, "correction.started");
         _ = _activeCorrection.Start(token => RunCorrectionAsync(read.Selection.Text, id, token, settings, serviceProfile, apiKey));
     }
@@ -186,6 +187,10 @@ public sealed class TrayController : IDisposable
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
     }
+
+    private const uint GaRoot = 2;
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
 
     private void RefreshTrayMenuLanguage()
     {
