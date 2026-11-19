@@ -79,6 +79,24 @@ public sealed class EasyDictModelCatalogTests
         Assert.Throws<ArgumentException>(() => EasyDictModelCatalog.GetMagpieModelsEndpoint(completionEndpoint));
     }
 
+    [Theory]
+    [InlineData("http://127.0.0.1:3425/v1/chat/completions", "http://127.0.0.1:3425/api/hello")]
+    [InlineData("https://gateway.example.com/custom/v1/responses?tenant=1#frag", "https://gateway.example.com/api/hello")]
+    [InlineData("https://user:secret@gateway.example.com/v1/models?tenant=1", "https://gateway.example.com/api/hello")]
+    public void MagpieProbeEndpointUsesGatewayRootAndDropsSecretsAndSuffixes(string completionEndpoint, string expected)
+    {
+        Assert.Equal(expected, EasyDictModelCatalog.GetMagpieProbeEndpoint(completionEndpoint));
+    }
+
+    [Theory]
+    [InlineData("not-a-url")]
+    [InlineData("/v1/models")]
+    [InlineData("ftp://gateway.example.com/v1/models")]
+    public void MagpieProbeEndpointRejectsNonHttpEndpoints(string completionEndpoint)
+    {
+        Assert.Throws<ArgumentException>(() => EasyDictModelCatalog.GetMagpieProbeEndpoint(completionEndpoint));
+    }
+
     [Fact]
     public async Task MagpieRefreshReadsModelsFromTheDerivedV1ModelsEndpoint()
     {
