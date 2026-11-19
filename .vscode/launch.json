@@ -1,0 +1,27 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "GhostEdit: Main app",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build: GhostEdit app",
+      "program": "${workspaceFolder}/src/GhostEdit.App/bin/Debug/net8.0-windows10.0.19041.0/win-x64/GhostEdit.App.exe",
+      "args": [],
+      "cwd": "${workspaceFolder}/src/GhostEdit.App/bin/Debug/net8.0-windows10.0.19041.0/win-x64",
+      "console": "internalConsole",
+      "stopAtEntry": false
+    },
+    {
+      "name": "GhostEdit: Isolated UI preview",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build: GhostEdit UI preview",
+      "program": "${workspaceFolder}/tools/GhostEdit.UiPreview/bin/Debug/net8.0-windows10.0.19041.0/win-x64/GhostEdit.UiPreview.exe",
+      "args": [],
+      "cwd": "${workspaceFolder}/tools/GhostEdit.UiPreview/bin/Debug/net8.0-windows10.0.19041.0/win-x64",
+      "console": "internalConsole",
+      "stopAtEntry": false
+    }
+  ]
+}

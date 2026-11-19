@@ -22,14 +22,21 @@ internal static class Program
             : null;
         var modelIndex = Array.IndexOf(args, "--codex-model");
         var codexModel = modelIndex >= 0 && modelIndex + 1 < args.Length ? args[modelIndex + 1] : "";
+        var providerIndex = Array.IndexOf(args, "--provider");
+        var provider = providerIndex >= 0 && providerIndex + 1 < args.Length ? args[providerIndex + 1] : "codex";
+        var width = ReadDimension(args, "--width", 900);
+        var height = ReadDimension(args, "--height", 640);
+        var openServiceSettingsForUiTest = args.Contains("--test-provider-dropdown", StringComparer.Ordinal);
+        var allowModelRefreshInPreview = args.Contains("--allow-model-refresh", StringComparer.Ordinal);
         var previewDirectory = Path.Combine(Path.GetTempPath(), $"GhostEdit-UiPreview-{Guid.NewGuid():N}");
         Directory.CreateDirectory(previewDirectory);
 
         var settingsStore = new SettingsStore(Path.Combine(previewDirectory, "settings.json"));
+        var providerDefinition = AiServiceCatalog.Get(provider);
         settingsStore.Save(new UserSettings
         {
-            Endpoint = "https://preview.invalid/v1/chat/completions",
-            Model = "visual-preview-only",
+            Endpoint = providerDefinition.DefaultEndpoint,
+            Model = providerDefinition.DefaultModel,
             ProtectedApiKey = "",
             LaunchAtStartup = false,
             PlaySoundOnSuccess = false,
@@ -40,21 +47,23 @@ internal static class Program
             [
                 new AiServiceProfile
                 {
-                    Id = "ui-preview-codex",
-                    Provider = "codex",
-                    Name = "Codex CLI",
-                    Model = codexModel,
+                    Id = $"ui-preview-{provider}",
+                    Provider = provider,
+                    Name = providerDefinition.Name,
+                    Endpoint = providerDefinition.DefaultEndpoint,
+                    Model = string.IsNullOrEmpty(codexModel) ? providerDefinition.DefaultModel : codexModel,
                     Enabled = true,
                 },
             ],
-            DefaultServiceId = "ui-preview-codex",
+            DefaultServiceId = $"ui-preview-{provider}",
         });
 
         var hotkey = new GlobalHotkeyService();
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         try
         {
-            app.Run(new PreviewWindow(settingsStore, hotkey, capturePath, capturePage, resultFixturePath));
+            app.Run(new PreviewWindow(settingsStore, hotkey, capturePath, capturePage, resultFixturePath,
+                openServiceSettingsForUiTest, allowModelRefreshInPreview, width, height));
         }
         finally
         {
@@ -63,5 +72,13 @@ internal static class Program
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
+    }
+
+    private static double ReadDimension(string[] args, string name, double fallback)
+    {
+        var index = Array.IndexOf(args, name);
+        return index >= 0 && index + 1 < args.Length && double.TryParse(args[index + 1], out var value)
+            ? value
+            : fallback;
     }
 }
