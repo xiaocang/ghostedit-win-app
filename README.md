@@ -2,9 +2,9 @@
 
 When drafting emails or messaging colleagues, select any sentence you want to double-check and press **Ctrl + Shift + G**. GhostEdit pops up right next to your active app, showing exactly what changed with clear red and green diff highlights. Review the improvements before deciding to replace your original text.
 
-![Three-step proofreading walkthrough: select text, press shortcut, review diffs, and copy](docs/media/correction-walkthrough.gif)
+![GhostEdit for Windows preview: select a sentence, press Ctrl + Shift + G, and review the correction popup](docs/media/correction-walkthrough.gif)
 
-*Animated preview demonstrating the three-step workflow with an example sentence and native result popup.*
+*Illustrative animation, not a live screen recording. The correction popup is captured from the Windows app; the surrounding editor and transitions are a visual guide.*
 
 ## First Proofreading
 
