@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using GhostEdit.App.Configuration;
 using GhostEdit.App.Localization;
 using GhostEdit.App.Platform;
@@ -70,7 +71,7 @@ public sealed class SettingsWindow : Window
     private Button? _saveButton;
     private Button? _discardButton;
     private string? _savedDraft;
-    private bool _draftUpdateQueued;
+    private DispatcherOperation? _pendingDraftUpdate;
     private readonly TextBlock _connectionStatus = new();
     private readonly TextBlock _savedDefaultService = new();
     private Expander? _customPromptOptions;
@@ -275,13 +276,20 @@ public sealed class SettingsWindow : Window
 
     private void QueueDraftUpdate()
     {
-        if (_previewOnly || _draftUpdateQueued) return;
-        _draftUpdateQueued = true;
-        Dispatcher.InvokeAsync(() =>
+        if (_previewOnly || _pendingDraftUpdate is not null) return;
+        _pendingDraftUpdate = Dispatcher.InvokeAsync(() =>
         {
-            _draftUpdateQueued = false;
+            _pendingDraftUpdate = null;
             if (!_windowClosed) UpdateDraftStatus();
         });
+    }
+
+    private void SetOperationStatus(string message)
+    {
+        _pendingDraftUpdate?.Abort();
+        _pendingDraftUpdate = null;
+        RefreshDraftActions();
+        _status.Text = message;
     }
 
     private void UpdateDraftStatus()
@@ -953,7 +961,7 @@ public sealed class SettingsWindow : Window
         _workingProfiles = AiServiceProfileOperations.AddIndependent(_workingProfiles, profile);
         RebuildServiceSelector(profile.Id);
         ShowServiceProfile(profile);
-        _status.Text = T("New {0} profile is a draft. Save changes to keep it; the marked default remains active until then.", definition.Name);
+        SetOperationStatus(T("New {0} profile is a draft. Save changes to keep it; the marked default remains active until then.", definition.Name));
     }
 
     private void SelectProviderFromCatalog()
@@ -984,7 +992,7 @@ public sealed class SettingsWindow : Window
         _workingProfiles = AiServiceProfileOperations.AddIndependent(_workingProfiles, draft);
         RebuildServiceSelector(draft.Id);
         ShowServiceProfile(draft);
-        _status.Text = T("New {0} profile is a draft. Save changes to keep it; the marked default remains active until then.", definition.Name);
+        SetOperationStatus(T("New {0} profile is a draft. Save changes to keep it; the marked default remains active until then.", definition.Name));
     }
 
     private void SelectServiceProfile()
@@ -1095,7 +1103,7 @@ public sealed class SettingsWindow : Window
     private async Task RefreshModelsAsync()
     {
         if (_serviceBusy || _windowClosed) return;
-        if (_previewOnly && !_allowModelRefreshInPreview) { _status.Text = T("Model refresh is disabled in developer preview."); return; }
+        if (_previewOnly && !_allowModelRefreshInPreview) { SetOperationStatus(T("Model refresh is disabled in developer preview.")); return; }
         var profiles = FlushSelectedProfile(_workingProfiles);
         var profile = profiles.FirstOrDefault(p => p.Id == _editingProfileId);
         if (profile is null) return;
@@ -1106,7 +1114,7 @@ public sealed class SettingsWindow : Window
         try
         {
             SetServiceBusy(true);
-            _status.Text = T("Loading model names…");
+            SetOperationStatus(T("Loading model names…"));
             using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
             var names = await EasyDictModelCatalog.FetchAsync(http, profile, _store.ReadServiceApiKey(profile), operation.Token);
             if (_windowClosed) return;
@@ -1114,16 +1122,16 @@ public sealed class SettingsWindow : Window
             foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase))
                 _model.Items.Add(new ComboBoxItem { Content = name, Tag = name });
             _model.Text = profile.Model;
-            _status.Text = names.Count == 0 ? T("No models were returned. Enter a model name manually.") : T("Loaded {0} model names.", names.Count);
+            SetOperationStatus(names.Count == 0 ? T("No models were returned. Enter a model name manually.") : T("Loaded {0} model names.", names.Count));
         }
         catch (OperationCanceledException)
         {
             if (!_windowClosed)
-                _status.Text = _windowLifetime.IsCancellationRequested ? "" : T("Model list request timed out.");
+                SetOperationStatus(_windowLifetime.IsCancellationRequested ? "" : T("Model list request timed out."));
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or Easydict.TranslationService.TranslationException)
         {
-            if (!_windowClosed) _status.Text = T("Model list could not be loaded. Check the service configuration and try again.");
+            if (!_windowClosed) SetOperationStatus(T("Model list could not be loaded. Check the service configuration and try again."));
         }
         finally
         {
@@ -1811,7 +1819,7 @@ public sealed class SettingsWindow : Window
         var modifiers = Keyboard.Modifiers;
         if (modifiers == ModifierKeys.None)
         {
-            _status.Text = T("Add Ctrl, Shift, Alt, or Win to the shortcut.");
+            SetOperationStatus(T("Add Ctrl, Shift, Alt, or Win to the shortcut."));
             return;
         }
         _modifiers = 0;
@@ -1821,13 +1829,13 @@ public sealed class SettingsWindow : Window
         if ((modifiers & ModifierKeys.Windows) != 0) _modifiers |= HotkeyDefaults.ModWin;
         _virtualKey = (uint)KeyInterop.VirtualKeyFromKey(key);
         _hotkeyField.Text = GlobalHotkeyService.Format(_modifiers, _virtualKey);
-        _status.Text = T("Shortcut will be checked when you save.");
+        SetOperationStatus(T("Shortcut will be checked when you save."));
     }
 
     private void SaveSettings()
     {
         if (_previewOnly) return;
-        if (_serviceBusy) { _status.Text = T("Wait for the AI service check to finish."); return; }
+        if (_serviceBusy) { SetOperationStatus(T("Wait for the AI service check to finish.")); return; }
         _workingProfiles = FlushSelectedProfile(_workingProfiles);
         var defaultId = _workingDefaultServiceId;
         if (string.IsNullOrWhiteSpace(defaultId) || !_workingProfiles.Any(p => p.Id == defaultId))
@@ -1836,20 +1844,20 @@ public sealed class SettingsWindow : Window
         if (defaultProfile is null)
         {
             SelectPage("service", animate: true);
-            _status.Text = T("Add an AI service before saving settings.");
+            SetOperationStatus(T("Add an AI service before saving settings."));
             return;
         }
         var defaultDefinition = AiServiceCatalog.Get(defaultProfile.Provider);
         if (defaultDefinition.UsesEndpoint && (!Uri.TryCreate(defaultProfile.Endpoint, UriKind.Absolute, out var endpoint) || endpoint.Scheme is not ("http" or "https")))
         {
             SelectPage("service", animate: true);
-            _status.Text = T("Enter a valid http or https endpoint for the default service.");
+            SetOperationStatus(T("Enter a valid http or https endpoint for the default service."));
             return;
         }
         if (RequiresExplicitModel(defaultProfile) && string.IsNullOrWhiteSpace(defaultProfile.Model))
         {
             SelectPage("service", animate: true);
-            _status.Text = T("Enter a model name for the default service.");
+            SetOperationStatus(T("Enter a model name for the default service."));
             return;
         }
 
@@ -1895,7 +1903,7 @@ public sealed class SettingsWindow : Window
                 }
             }, out var error))
             {
-                _status.Text = saveFailure is null ? T(error) : T("Settings could not be saved. Previous settings and shortcut remain active.");
+                SetOperationStatus(saveFailure is null ? T(error) : T("Settings could not be saved. Previous settings and shortcut remain active."));
                 return;
             }
 
@@ -1909,14 +1917,13 @@ public sealed class SettingsWindow : Window
             _apiKey.Clear();
             ShowServiceProfile(_workingProfiles.FirstOrDefault(p => p.Id == _editingProfileId));
             _savedDraft = CaptureDraft();
-            UpdateDraftStatus();
-            _status.Text = interfaceLanguageChanged
+            SetOperationStatus(interfaceLanguageChanged
                 ? T("Settings saved. Reopen Settings to apply the display language.")
-                : T("Settings saved.");
+                : T("Settings saved."));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException or System.Security.Cryptography.CryptographicException)
         {
-            _status.Text = T("Settings could not be saved.");
+            SetOperationStatus(T("Settings could not be saved."));
         }
     }
 
