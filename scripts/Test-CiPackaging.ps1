@@ -95,6 +95,7 @@ $workflow = Get-Content -LiteralPath (Join-Path $repoRoot '.github\workflows\rel
 Assert-Contains $workflow ([regex]::Escape("'v[0-9]+.[0-9]+.[0-9]+'")) 'Stable tag trigger'
 Assert-Contains $workflow ([regex]::Escape("'v[0-9]+.[0-9]+.[0-9]+-rc[0-9]+'")) 'Release candidate tag trigger'
 Assert-Contains $workflow ([regex]::Escape('-ForReleaseTag:($env:GITHUB_EVENT_NAME -eq ''push'')')) 'Strict version validation for tag pushes'
+Assert-Contains $workflow '(?m)^      - name: Resolve version from event input\r?\n        id: version\r?$' 'Version step exposes outputs to downstream jobs'
 Assert-Contains $workflow 'Build-GhostEditInstaller\.ps1' 'Active Inno build entry point'
 Assert-Contains $workflow 'contents: write' 'Scoped release permission'
 Assert-Contains $workflow 'GHOSTEDIT_WINGET_PUBLISH_ENABLED' 'Explicit WinGet opt-in'
