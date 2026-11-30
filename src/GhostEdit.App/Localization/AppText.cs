@@ -136,6 +136,7 @@ public static class AppText
         ["Launch at sign-in"] = "登录时启动",
         ["Start GhostEdit in the tray when you sign in to Windows."] = "登录 Windows 时在系统托盘启动 GhostEdit。",
         ["Completion sound"] = "完成提示音",
+        ["Play sound"] = "试听",
         ["Play a short system sound after a correction finishes."] = "文本修正完成后播放简短提示音。",
         ["Completion notification"] = "完成通知",
         ["Show a Windows tray notification when a result is ready."] = "结果准备好后显示 Windows 托盘通知。",

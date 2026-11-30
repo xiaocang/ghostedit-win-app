@@ -162,18 +162,10 @@ public sealed class TrayController : IDisposable
             _tray.ShowBalloonTip(3000, "GhostEdit", AppText.Get(unchanged ? "No changes needed." : "Correction is ready to copy.", settings.InterfaceLanguage), Forms.ToolTipIcon.Info);
     }
 
-    private static void PlayGlassLikeSuccessSound()
-    {
-        // Use Windows' gentle notification sound, which is closer to macOS Glass
-        // than the louder Asterisk alert. Fall back if this sound alias is unset.
-        if (!PlaySound("Notification.Default", IntPtr.Zero, PlaySoundAlias | PlaySoundAsync))
-            System.Media.SystemSounds.Asterisk.Play();
-    }
+    private static readonly System.Media.SoundPlayer SuccessSound = new(
+        typeof(TrayController).Assembly.GetManifestResourceStream("GhostEdit.App.assets.glass.wav"));
 
-    private const uint PlaySoundAsync = 0x0001;
-    private const uint PlaySoundAlias = 0x00010000;
-    [System.Runtime.InteropServices.DllImport("winmm.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-    private static extern bool PlaySound(string sound, IntPtr module, uint flags);
+    internal static void PlayGlassLikeSuccessSound() => SuccessSound.Play();
 
     private void ShowError(string message)
     {

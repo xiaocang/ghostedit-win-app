@@ -19,6 +19,10 @@ The WPF app uses the `Microsoft.Web.WebView2` NuGet package at version `1.0.3967
 
 The AI provider marks in Settings are rasterized from the corresponding SVG files in `yetone/magpie`'s `internal/gui/assets/icons` directory. The original Magpie project is MIT licensed; its license is included at [docs/third_party/licenses/MAGPIE-MIT-LICENSE.txt](docs/third_party/licenses/MAGPIE-MIT-LICENSE.txt). `scripts/Generate-ProviderIcons.ps1` records the conversion process. The GhostEdit mascot and the fallback marks for providers without a Magpie icon are original GhostEdit assets.
 
+## Completion sound
+
+The completion sound is `glass_001.ogg` from Kenney's [Interface Sounds](https://opengameart.org/content/interface-sounds), dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). It was obtained as `Glass.aiff` from [Darling](https://github.com/darlinghq/darling/blob/faf2aca8d2e88cd156f8d0b4d1860772ab5fd6ec/src/sounds/SOURCES.txt) and converted to WAV. This is not the macOS system sound.
+
 ## .NET package dependencies
 
 The app also references `System.Security.Cryptography.ProtectedData` `8.0.0` for Windows DPAPI. Test-only dependencies are declared in `tests/GhostEdit.Core.Tests/GhostEdit.Core.Tests.csproj`. No dependency includes model weights or a local inference engine.

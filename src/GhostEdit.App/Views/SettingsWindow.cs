@@ -385,6 +385,7 @@ public sealed class SettingsWindow : Window
         _opacitySlider.Maximum = 1;
         _opacitySlider.TickFrequency = 0.05;
         _opacitySlider.IsSnapToTickEnabled = true;
+        _opacitySlider.IsMoveToPointEnabled = true;
         _opacitySlider.Value = settings.FloaterOpacity;
         _opacitySlider.ValueChanged += (_, _) => UpdateOpacityPreview();
         UpdateOpacityPreview();
@@ -681,7 +682,7 @@ public sealed class SettingsWindow : Window
 
         _pages["behavior"] = BuildPage("Appearance & feedback", "Choose how GhostEdit looks and how it reports completed corrections.",
             MakeCard("Feedback", "These options take effect after saving.",
-                SettingRow("Completion sound", "Play a short system sound after a correction finishes.", _playSound),
+                CompletionSoundRow(),
                 SettingRow("Completion notification", "Show a Windows tray notification when a result is ready.", _notifyOnSuccess)),
             MakeCard("Floater background", "This changes only the card background. Text and icons stay fully opaque.",
                 OpacityRow(),
@@ -1323,6 +1324,19 @@ public sealed class SettingsWindow : Window
             Child = content,
         });
         return new Border { Child = group };
+    }
+
+    private FrameworkElement CompletionSoundRow()
+    {
+        var preview = MakeButton("Play sound", primary: false);
+        preview.Margin = new Thickness(8, 0, 0, 0);
+        preview.VerticalAlignment = System.Windows.VerticalAlignment.Center;
+        preview.Click += (_, _) => TrayController.PlayGlassLikeSuccessSound();
+        var row = new DockPanel();
+        DockPanel.SetDock(preview, Dock.Right);
+        row.Children.Add(preview);
+        row.Children.Add(SettingRow("Completion sound", "Play a short system sound after a correction finishes.", _playSound));
+        return row;
     }
 
     private FrameworkElement SettingRow(string title, string subtitle, UIElement control)

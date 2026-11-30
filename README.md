@@ -25,6 +25,8 @@ When drafting emails or messaging colleagues, select any sentence you want to do
 
 ![General settings showing the global shortcut, target language, and tone options](docs/media/general.png)
 
+*Settings screenshots use the read-only developer preview and example service configuration.*
+
 ## Getting GhostEdit
 
 Compatible with 64-bit Windows 10 (version 2004 or later) and Windows 11. Run the installer to start GhostEdit from the Windows Start menu.

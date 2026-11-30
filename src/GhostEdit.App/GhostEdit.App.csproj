@@ -15,6 +15,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="assets\glass.wav" />
     <Resource Include="assets\ghostedit.png" />
     <Resource Include="assets\provider-icons\*.png" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3967.48" />
