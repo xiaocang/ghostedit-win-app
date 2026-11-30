@@ -41,7 +41,16 @@ Assert-Throws { Resolve-GhostEditVersion -Tag 'v65536.0.0' } 'Windows version li
 Assert-Throws { Resolve-GhostEditVersion -Tag 'v1.2' } 'Invalid version tag' 'Missing version component'
 
 $missingIscc = Join-Path $env:TEMP "GhostEdit-missing-ISCC-$([guid]::NewGuid().ToString('N')).exe"
-Assert-Throws { Find-GhostEditIscc -IsccPath $missingIscc } 'Inno Setup 6 compiler (ISCC.exe) was not found' 'Missing Inno compiler'
+$previousIscc = $env:INNO_SETUP_ISCC
+$compilerFixture = (Get-Process -Id $PID).Path
+try {
+    $env:INNO_SETUP_ISCC = $compilerFixture
+    Assert-Throws { Find-GhostEditIscc -IsccPath $missingIscc } 'was not found at the explicit -IsccPath' 'Missing explicit Inno compiler with fallback available'
+    Assert-Equal $compilerFixture (Find-GhostEditIscc -IsccPath $compilerFixture) 'Explicit Inno compiler path'
+    Assert-Equal $compilerFixture (Find-GhostEditIscc) 'Inno compiler discovery without explicit path'
+} finally {
+    $env:INNO_SETUP_ISCC = $previousIscc
+}
 Assert-Throws {
     & (Join-Path $PSScriptRoot 'Build-GhostEditInstaller.ps1') -VersionTag v1.2.3 -OutputDirectory .
 } 'OutputDirectory must be a strict child' 'Reject repository root output'
