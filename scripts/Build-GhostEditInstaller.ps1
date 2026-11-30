@@ -148,7 +148,7 @@ try {
     }
 
     $sha256 = (Get-FileHash -LiteralPath $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    "$sha256  $(Split-Path $setupPath -Leaf)" | Set-Content -LiteralPath $checksumPath -Encoding ascii
+    "$sha256  $(Split-Path $setupPath -Leaf)`n" | Set-Content -LiteralPath $checksumPath -Encoding ascii -NoNewline
     $checksumText = (Get-Content -LiteralPath $checksumPath -Raw).Trim()
     if ($checksumText -ne "$sha256  $(Split-Path $setupPath -Leaf)") { throw 'Installer SHA256 manifest does not match the setup executable.' }
     Write-Output "Inno Setup x64 installer: $setupPath"

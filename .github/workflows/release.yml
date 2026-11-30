@@ -104,7 +104,9 @@ jobs:
           $setup = @($files | Where-Object { $_.Name -match '^GhostEdit-v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?-x64-setup\.exe$' })
           $checksum = @($files | Where-Object { $_.Name -match '^GhostEdit-v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?-x64-setup\.exe\.sha256$' })
           if ($setup.Count -ne 1 -or $checksum.Count -ne 1) { throw 'Installer filenames do not match the versioned x64 asset contract.' }
-          $line = (Get-Content -LiteralPath $checksum[0].FullName -Raw).Trim()
+          $manifest = Get-Content -LiteralPath $checksum[0].FullName -Raw
+          if ($manifest.Contains("`r")) { throw 'SHA256 manifest must use LF line endings for sha256sum.' }
+          $line = $manifest.Trim()
           if ($line -notmatch '^([a-f0-9]{64})  (.+)$' -or $Matches[2] -ne $setup[0].Name) { throw 'SHA256 manifest format or filename is invalid.' }
           $actual = (Get-FileHash -LiteralPath $setup[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($Matches[1] -ne $actual) { throw 'SHA256 manifest does not match the setup executable.' }
