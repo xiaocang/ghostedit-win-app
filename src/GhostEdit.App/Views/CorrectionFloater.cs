@@ -74,9 +74,9 @@ public sealed class CorrectionFloater : Window
 
     public event Action<string>? InputDiagnostic;
 
-    public CorrectionFloater(double backgroundOpacity = 0.10, string interfaceLanguage = AppText.SystemLanguage)
+    public CorrectionFloater(double backgroundOpacity = 0.86, string interfaceLanguage = AppText.SystemLanguage)
     {
-        _backgroundOpacity = double.IsFinite(backgroundOpacity) ? Math.Clamp(backgroundOpacity, 0, 1.0) : 0.10;
+        _backgroundOpacity = double.IsFinite(backgroundOpacity) ? Math.Clamp(backgroundOpacity, 0, 1.0) : 0.86;
         _interfaceLanguage = interfaceLanguage;
         Title = "GhostEdit Correction";
         System.Windows.Automation.AutomationProperties.SetName(this, "GhostEdit Correction");
@@ -112,7 +112,8 @@ public sealed class CorrectionFloater : Window
         {
             Width = 24,
             Height = 24,
-            Margin = new Thickness(0, 0, 52, 0),
+            Margin = new Thickness(0, 0, 36, 0),
+            CornerRadius = new CornerRadius(5),
             HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
             Background = System.Windows.Media.Brushes.Transparent,
@@ -144,7 +145,8 @@ public sealed class CorrectionFloater : Window
         {
             Width = 24,
             Height = 24,
-            Margin = new Thickness(0, 0, 22, 0),
+            Margin = new Thickness(0, 0, 8, 0),
+            CornerRadius = new CornerRadius(5),
             HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
             Background = System.Windows.Media.Brushes.Transparent,
@@ -185,7 +187,7 @@ public sealed class CorrectionFloater : Window
         _scrollTrack = new Border
         {
             Width = 16,
-            Margin = new Thickness(0, 6, 0, 6),
+            Margin = new Thickness(0, 6, 60, 6),
             HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Stretch,
             Background = System.Windows.Media.Brushes.Transparent,
@@ -272,8 +274,8 @@ public sealed class CorrectionFloater : Window
     {
         _isLoading = false;
         _correctedText = null;
-        var formatted = Measure(message, 210, 13, FontWeights.Medium);
-        SetFloaterSize(180, Math.Clamp(Math.Ceiling(formatted.Height + 10), 36, 72));
+        var formatted = Measure(message, 141, 13, FontWeights.Medium);
+        SetFloaterSize(180, Math.Clamp(Math.Ceiling(formatted.Height * 1.15 + 12), 36, 72));
         EnsureVisible();
         SetState(new FloaterState("failed", message, Array.Empty<DiffSegment>()));
         StartAutoDismiss(TimeSpan.FromSeconds(2.5));
@@ -340,7 +342,7 @@ public sealed class CorrectionFloater : Window
         if (_scrollTrack.Child is not Canvas || _scrollHeight <= 0) return;
         var trackHeight = Math.Max(0, _scrollTrack.ActualHeight);
         if (trackHeight <= 0) return;
-        var thumbHeight = Math.Clamp(trackHeight * _scrollClientHeight / _scrollHeight, 26, trackHeight);
+        var thumbHeight = Math.Clamp(trackHeight * _scrollClientHeight / _scrollHeight, Math.Min(26, trackHeight), trackHeight);
         _scrollThumb.Height = thumbHeight;
         var scrollRange = Math.Max(0, _scrollHeight - _scrollClientHeight);
         var thumbRange = Math.Max(0, trackHeight - thumbHeight);
@@ -646,14 +648,15 @@ public sealed class CorrectionFloater : Window
         if (!GetMonitorInfo(monitor, ref info)) info.Work = new NativeRect(0, 0, 1920, 1080);
         var maxWidth = Math.Max(180, Math.Min(600, (info.Work.Right - info.Work.Left) / scale - 32));
         var maxHeight = Math.Max(80, (info.Work.Bottom - info.Work.Top) / scale - 32);
-        const double ghost = 18, gap = 6, button = 24, buttonGap = 4, horizontalPadding = 18, textButtonGap = 4;
-        var maxTextWidth = Math.Max(48, Math.Min(420, maxWidth - ghost - gap - (button * 2) - buttonGap - horizontalPadding - textButtonGap));
+        const double reservedWidth = 110;
+        var maxTextWidth = Math.Max(48, maxWidth - reservedWidth);
         var text = string.Concat(diff.Select(segment => segment.Text));
         var formatted = Measure(text, maxTextWidth, 16, FontWeights.Normal);
+        formatted.LineHeight = 16 * 1.45;
         var textWidth = Math.Min(maxTextWidth, Math.Max(24, Math.Ceiling(formatted.WidthIncludingTrailingWhitespace)));
         var textHeight = Math.Max(21, Math.Ceiling(formatted.Height + 2));
-        var desiredWidth = ghost + gap + textWidth + textButtonGap + (button * 2) + buttonGap + horizontalPadding + 4;
-        var desiredHeight = Math.Max(26, textHeight + 10);
+        var desiredWidth = textWidth + reservedWidth;
+        var desiredHeight = Math.Max(36, textHeight + 12);
         SetFloaterSize(Math.Min(maxWidth, desiredWidth), Math.Min(maxHeight, desiredHeight));
     }
 
@@ -812,7 +815,7 @@ public sealed class CorrectionFloater : Window
         _mouseHook = IntPtr.Zero;
     }
 
-    private sealed record FloaterState(string Mode, string Message, IReadOnlyList<DiffSegment> Diff, double BackgroundOpacity = 0.10, bool ReduceMotion = false,
+    private sealed record FloaterState(string Mode, string Message, IReadOnlyList<DiffSegment> Diff, double BackgroundOpacity = 0.86, bool ReduceMotion = false,
         bool DiagnosticsEnabled = false);
 
     private const string Html = """
@@ -823,12 +826,43 @@ public sealed class CorrectionFloater : Window
         .card.loading{padding:3px;background:transparent!important;border-color:transparent!important;box-shadow:none!important}.card.loading .ghost{width:20px;height:20px;animation:bob .7s ease-in-out infinite alternate}@keyframes bob{to{transform:translateY(-5px)}}.card.unchanged{padding:3px 4px;gap:2px}.card.failed{padding:5px 7px 5px 8px;gap:6px}.card.failed .ghost{width:16px;height:16px}.card.failed .message{color:#c62828;font-size:13px;font-weight:500;max-width:210px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}#message:empty,#diff:empty,#check[hidden]{display:none}.card.unchanged .check{display:block}.check{width:13px;height:13px;color:#188038;flex:none}.card.edited{border-radius:7px}.card.unchanged,.card.failed{box-shadow:0 3px 12px rgba(0,0,0,.12)}
         @keyframes arrive{from{opacity:0;transform:translateY(4px) scale(.96)}to{opacity:1;transform:none}}.card.leaving{opacity:0;transform:translateY(-3px) scale(.98);transition:opacity .14s cubic-bezier(.2,.8,.2,1),transform .14s cubic-bezier(.2,.8,.2,1)}body.reduce-motion *,body.reduce-motion *::before,body.reduce-motion *::after{animation:none!important;transition:none!important}
         @media(prefers-color-scheme:dark){:root{--ghost-neutral:#f0f1f5;--ghost-cutout:#24262d}body{color:#f3f4f8}.card{background:rgba(37,38,43,var(--card-alpha,.10));border-color:rgba(255,255,255,.16)}.equal{color:#f1f2f5}.message{color:#f1f2f5}}
+        body{font-family:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif}
+        .card{min-height:0;border-radius:7px;border-color:rgba(255,255,255,.62);box-shadow:inset 0 1px 0 rgba(255,255,255,.72)}
+        .card.loading{justify-content:center}
+        .card.unchanged{justify-content:center}
+        .card.edited .ghost svg>path:first-child,.card.edited .ghost svg>circle{fill:#188038}
+        .diff{padding-right:68px;overflow-x:hidden;overflow-wrap:anywhere}
+        .card.failed .message{min-width:0;overflow-wrap:anywhere}
+        @media(prefers-color-scheme:dark){
+          .card{border-color:rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+          .insertion,.check{color:#8bd49c}
+          .deletion,.card.failed .message{color:#ff9696}
+        }
         </style></head><body><main id="card" class="card"><span id="ghost" class="ghost"></span><svg id="check" class="check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="m3 8.3 3.1 3.1L13 4.7"/></svg><div id="message" class="message"></div><div id="diff" class="diff"></div></main>
         <script>
         let state=__STATE_JSON__;const card=document.getElementById('card');const message=document.getElementById('message');const diff=document.getElementById('diff');const check=document.getElementById('check');
         const ghost=(mode)=>{const fill=mode==='edited'?'#5677e8':mode==='failed'?'#d94b4b':'var(--ghost-neutral)';const hole='var(--ghost-cutout)';const glasses=mode==='loading'?'<g fill="none" stroke="'+hole+'" stroke-width="5"><circle cx="34" cy="40" r="12.5"/><circle cx="66" cy="40" r="12.5"/><path d="M46.5 40h7"/></g>':'';const mouth=mode==='failed'?'<path d="M40 66 C46 54 54 54 60 66"/>':mode==='loading'?'<ellipse cx="50" cy="60.5" rx="4.5" ry="3.5" fill="'+hole+'" stroke="none"/>':'<path d="M40 56 C46 70 54 70 60 56"/>';const pencil=mode==='edited'?'<g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M93 68 L74 90" stroke="#202124" stroke-width="9"/><path d="M93 68 L99 66" stroke="#f1a33c" stroke-width="7.5"/></g>':'';const eye=mode==='failed'?12:9;const eyeHeight=mode==='failed'?16:14;const drawingSize=mode==='loading'?20:mode==='failed'?14:16;const shineRadius=Math.max(0.8,(drawingSize*(mode==='failed'?0.12:0.09)*0.32))*100/drawingSize/2;const shineY=40-eyeHeight*0.12-shineRadius;const shineLeftX=34-eye*0.05+shineRadius;const shineRightX=66-eye*0.05+shineRadius;return `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 6 C78 6 90 18 90 40 L90 70 C90 86 84 94 74 94 C66 94 64 76 62 76 C58 76 56 94 50 94 C44 94 42 76 38 76 C34 76 32 94 26 94 C16 94 10 86 10 70 L10 40 C10 18 22 6 50 6Z" fill="${fill}"/><ellipse cx="34" cy="40" rx="${eye}" ry="${eyeHeight}" fill="${hole}"/><ellipse cx="66" cy="40" rx="${eye}" ry="${eyeHeight}" fill="${hole}"/><circle cx="${shineLeftX}" cy="${shineY}" r="${shineRadius}" fill="${fill}"/><circle cx="${shineRightX}" cy="${shineY}" r="${shineRadius}" fill="${fill}"/>${glasses}<g fill="none" stroke="${hole}" stroke-width="7" stroke-linecap="round">${mouth}</g>${pencil}</svg>`};
         const reportScrollMetrics=()=>{chrome.webview.postMessage(`scroll:${diff.clientHeight}|${diff.scrollHeight}|${diff.scrollTop}`);if(!state.diagnosticsEnabled)return;const style=getComputedStyle(diff);const r=diff.getBoundingClientRect();chrome.webview.postMessage(`diag:scroll clientHeight=${diff.clientHeight} scrollHeight=${diff.scrollHeight} scrollTop=${diff.scrollTop} overflowY=${style.overflowY} rectHeight=${Math.round(r.height)}`)};diff.addEventListener('scroll',reportScrollMetrics,{passive:true});
-        window.ghostEditSetState=(next)=>{state=next;document.body.className=next.reduceMotion?'reduce-motion':'';card.className='card '+next.mode;card.style.setProperty('--card-alpha',String(next.backgroundOpacity));document.getElementById('ghost').innerHTML=ghost(next.mode);message.textContent=next.message||'';check.hidden=next.mode!=='unchanged';diff.replaceChildren();for(const item of next.diff||[]){const span=document.createElement('span');span.className=item.kind===1?'insertion':item.kind===2?'deletion':'equal';span.textContent=item.text;diff.appendChild(span)}requestAnimationFrame(()=>requestAnimationFrame(()=>{reportScrollMetrics();if(next.mode==='unchanged')chrome.webview.postMessage('unchanged-painted')}))};
+        window.ghostEditSetState=(next)=>{
+          state=next;
+          document.body.className=next.reduceMotion?'reduce-motion':'';
+          card.className='card '+next.mode;
+          card.style.setProperty('--card-alpha',String(next.backgroundOpacity));
+          document.getElementById('ghost').innerHTML=ghost(next.mode);
+          message.textContent=next.message||'';
+          check.toggleAttribute('hidden',next.mode!=='unchanged');
+          diff.replaceChildren();
+          for(const item of next.diff||[]){
+            const span=document.createElement('span');
+            span.className=item.kind===1?'insertion':item.kind===2?'deletion':'equal';
+            span.textContent=item.text;
+            diff.appendChild(span);
+          }
+          requestAnimationFrame(()=>requestAnimationFrame(()=>{
+            reportScrollMetrics();
+            if(next.mode==='unchanged')chrome.webview.postMessage('unchanged-painted');
+          }));
+        };
         window.ghostEditScrollTo=(top)=>{diff.scrollTop=top};
         window.ghostEditSetState(state);
         window.ghostEditDismiss=()=>card.classList.add('leaving');
