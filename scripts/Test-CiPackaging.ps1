@@ -24,13 +24,21 @@ function Assert-Throws([scriptblock] $Action, [string] $ExpectedText, [string] $
     throw "$Name should have failed."
 }
 
-$stable = Resolve-GhostEditVersion -Tag 'v1.2.3'
-Assert-Equal '1.2.3' $stable.Version 'Version'
-Assert-Equal '1.2.3' $stable.BaseVersion 'BaseVersion'
+$stable = Resolve-GhostEditVersion -Tag 'v12.34.56' -ForReleaseTag
+Assert-Equal '12.34.56' $stable.Version 'Version'
+Assert-Equal '12.34.56' $stable.BaseVersion 'BaseVersion'
 Assert-Equal $false $stable.IsPrerelease 'Stable release classification'
+$releaseCandidate = Resolve-GhostEditVersion -Tag 'v12.34.56-rc10' -ForReleaseTag
+Assert-Equal '12.34.56-rc10' $releaseCandidate.Version 'Release candidate version'
+Assert-Equal '12.34.56' $releaseCandidate.BaseVersion 'Release candidate numeric version'
+Assert-Equal $true $releaseCandidate.IsPrerelease 'Release candidate classification'
+foreach ($invalidReleaseTag in @('v1.2.3-beta1', 'v1.2.3-rc', 'v1.2.3-rc.1', 'v1.2.3-rc1-extra', 'v1.2.3-RC1', 'v1.2.3-manual')) {
+    Assert-Throws { Resolve-GhostEditVersion -Tag $invalidReleaseTag -ForReleaseTag } 'Invalid release tag' "Reject $invalidReleaseTag for publication"
+}
 $pre = Resolve-GhostEditVersion -Tag 'v2.0.1-rc.1'
 Assert-Equal '2.0.1-rc.1' $pre.Version 'Prerelease version'
 Assert-Equal $true $pre.IsPrerelease 'Prerelease classification'
+Assert-Equal '0.1.0-manual' (Resolve-GhostEditVersion -Tag 'v0.1.0-manual').Version 'Manual verification label'
 $max = Resolve-GhostEditVersion -Tag 'v65535.65535.65535'
 Assert-Equal '65535.65535.65535' $max.BaseVersion 'Maximum numeric version'
 Assert-Throws { Resolve-GhostEditVersion -Tag '1.2.3' } 'Invalid version tag' 'Missing v prefix'
@@ -84,6 +92,10 @@ Assert-Contains $lifecycleScript 'IncludeDescendants' 'Reparse-point tree guard 
 Assert-Contains $lifecycleScript 'WindowStyle Hidden' 'Hidden lifecycle installer processes'
 
 $workflow = Get-Content -LiteralPath (Join-Path $repoRoot '.github\workflows\release.yml') -Raw
+Assert-Contains $workflow ([regex]::Escape("'v[0-9]+.[0-9]+.[0-9]+'")) 'Stable tag trigger'
+Assert-Contains $workflow ([regex]::Escape("'v[0-9]+.[0-9]+.[0-9]+-rc[0-9]+'")) 'Release candidate tag trigger'
+Assert-Contains $workflow ([regex]::Escape('-ForReleaseTag:($env:GITHUB_EVENT_NAME -eq ''push'')')) 'Strict version validation for tag pushes'
+Assert-Contains $workflow '(?m)^      - name: Resolve version from event input\r?\n        id: version\r?$' 'Version step exposes outputs to downstream jobs'
 Assert-Contains $workflow 'Build-GhostEditInstaller\.ps1' 'Active Inno build entry point'
 Assert-Contains $workflow 'contents: write' 'Scoped release permission'
 Assert-Contains $workflow 'GHOSTEDIT_WINGET_PUBLISH_ENABLED' 'Explicit WinGet opt-in'
