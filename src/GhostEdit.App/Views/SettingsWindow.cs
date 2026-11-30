@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using GhostEdit.App.Configuration;
 using GhostEdit.App.Localization;
 using GhostEdit.App.Platform;
@@ -37,6 +38,7 @@ public sealed class SettingsWindow : Window
     private readonly bool _allowModelRefreshInPreview;
     private UserSettings _currentSettings;
     private readonly ContentControl _pageHost = new();
+    private readonly Brush _sidebarBrush;
     private readonly TextBox _endpoint = new();
     private readonly ComboBox _model = new() { IsEditable = true, IsTextSearchEnabled = true };
     private readonly PasswordBox _apiKey = new();
@@ -67,6 +69,9 @@ public sealed class SettingsWindow : Window
     private readonly Button _testConnection = new();
     private Button? _addProfileButton;
     private Button? _saveButton;
+    private Button? _discardButton;
+    private string? _savedDraft;
+    private DispatcherOperation? _pendingDraftUpdate;
     private readonly TextBlock _connectionStatus = new();
     private readonly TextBlock _savedDefaultService = new();
     private Expander? _customPromptOptions;
@@ -91,6 +96,7 @@ public sealed class SettingsWindow : Window
     private StackPanel? _navigationPanel;
     private StackPanel? _navigationBrand;
     private TextBlock? _navigationBrandLabel;
+    private readonly List<TextBlock> _navigationSectionLabels = [];
     private Button? _navigationToggle;
     private bool _navigationCollapsed;
     private int _navigationAnimationVersion;
@@ -133,15 +139,16 @@ public sealed class SettingsWindow : Window
         };
 
         var dark = IsDarkMode();
-        _windowBrush = Brush(dark ? "#1A1A1E" : "#F4F4F6");
+        _windowBrush = Brush(dark ? "#1A1A1E" : "#F7F8FA");
+        _sidebarBrush = Brush(dark ? "#202024" : "#F1F2F5");
         _cardBrush = Brush(dark ? "#232327" : "#FFFFFF");
         _hoverBrush = Brush(dark ? "#36363D" : "#F4F4F7");
         _inputBrush = _cardBrush;
-        _accentSoftBrush = Brush(dark ? "#2B2C47" : "#EEEDFD");
+        _accentSoftBrush = Brush(dark ? "#2B2C47" : "#EEF0FE");
         _accentForegroundBrush = Brush(dark ? "#14142A" : "#FFFFFF");
-        _textBrush = Brush(dark ? "#EDEDF1" : "#1C1C21");
-        _mutedBrush = Brush(dark ? "#8B8B94" : "#85858D");
-        _lineBrush = Brush(dark ? "#333339" : "#E3E3E8");
+        _textBrush = Brush(dark ? "#EDEDF1" : "#171920");
+        _mutedBrush = Brush(dark ? "#ABABB5" : "#6C7280");
+        _lineBrush = Brush(dark ? "#333339" : "#E4E6EB");
         _accentBrush = Brush(dark ? "#A5B4FC" : "#4F46E5");
 
         Title = T("Settings");
@@ -166,32 +173,31 @@ public sealed class SettingsWindow : Window
         FontSize = 13;
 
         InitializeFields(_currentSettings);
-        var root = new Grid { Margin = new Thickness(8, 12, 12, 12) };
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-        var heading = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(2, 0, 0, 12) };
-        heading.Children.Add(new Image { Source = LoadGhostImage(), Width = 30, Height = 30, Stretch = System.Windows.Media.Stretch.Uniform, Margin = new Thickness(0, 1, 10, 0) });
-        heading.Margin = new Thickness(2, 0, 0, 4);
-        root.Children.Add(heading);
-
-        var body = new Grid();
-        _navigationColumn = new ColumnDefinition { Width = new GridLength(136) };
-        body.ColumnDefinitions.Add(_navigationColumn);
-        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        body.Children.Add(BuildNavigation());
+        _navigationColumn = new ColumnDefinition { Width = new GridLength(208) };
+        root.ColumnDefinitions.Add(_navigationColumn);
+        root.ColumnDefinitions.Add(new ColumnDefinition());
+        var sidebar = new Border
+        {
+            Background = _sidebarBrush,
+            BorderBrush = _lineBrush,
+            BorderThickness = new Thickness(0, 0, 1, 0),
+            Child = BuildNavigation(),
+        };
+        Grid.SetRowSpan(sidebar, 2);
+        root.Children.Add(sidebar);
         Grid.SetColumn(_pageHost, 1);
-        _pageHost.Margin = new Thickness(8, 0, 0, 0);
-        body.Children.Add(_pageHost);
-        Grid.SetRow(body, 1);
-        root.Children.Add(body);
+        root.Children.Add(_pageHost);
 
-        var footer = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+        var footer = new Grid { Margin = new Thickness(24, 10, 24, 10) };
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _status.VerticalAlignment = System.Windows.VerticalAlignment.Center;
         _status.Foreground = _mutedBrush;
+        _status.TextWrapping = TextWrapping.Wrap;
+        _status.Margin = new Thickness(0, 0, 12, 0);
         footer.Children.Add(_status);
         var save = MakeButton(T("Save changes"), primary: true);
         _saveButton = save;
@@ -203,10 +209,24 @@ public sealed class SettingsWindow : Window
             _status.Text = T("Developer preview: settings are read-only and will not be saved.");
         }
         save.Click += (_, _) => SaveSettings();
-        Grid.SetColumn(save, 1);
-        footer.Children.Add(save);
-        Grid.SetRow(footer, 2);
-        root.Children.Add(footer);
+        var actions = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+        _discardButton = MakeButton("Discard changes", primary: false);
+        _discardButton.Margin = new Thickness(0, 0, 8, 0);
+        _discardButton.Click += (_, _) => DiscardChanges();
+        actions.Children.Add(_discardButton);
+        actions.Children.Add(save);
+        Grid.SetColumn(actions, 1);
+        footer.Children.Add(actions);
+        var footerSurface = new Border
+        {
+            Background = _cardBrush,
+            BorderBrush = _lineBrush,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Child = footer,
+        };
+        Grid.SetRow(footerSurface, 1);
+        Grid.SetColumn(footerSurface, 1);
+        root.Children.Add(footerSurface);
         Content = root;
 
         BuildPages();
@@ -214,8 +234,120 @@ public sealed class SettingsWindow : Window
             SelectProfileInList(_workingProfiles.FirstOrDefault(p => p.Id == _currentSettings.DefaultServiceId)?.Id ?? _workingProfiles[0].Id);
         else ShowServiceProfile(null);
         SelectPage("general", animate: false);
+        _savedDraft = CaptureDraft();
+        UpdateDraftStatus();
+        foreach (var box in new[] { _hotkeyField, _customPrompt, _serviceName, _endpoint, _executablePath })
+            box.TextChanged += (_, _) => QueueDraftUpdate();
+        _model.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_, _) => QueueDraftUpdate()));
+        _apiKey.PasswordChanged += (_, _) => QueueDraftUpdate();
+        foreach (var combo in new[] { _targetLanguage, _tonePreset, _interfaceLanguagePicker, _timeout, _model, _serviceSelector, _providerPicker })
+            combo.SelectionChanged += (_, _) => QueueDraftUpdate();
+        foreach (var toggle in new[] { _launchAtStartup, _playSound, _notifyOnSuccess, _diagnosticLogging, _useAsDefault })
+        {
+            toggle.Checked += (_, _) => QueueDraftUpdate();
+            toggle.Unchecked += (_, _) => QueueDraftUpdate();
+        }
+        _opacitySlider.ValueChanged += (_, _) => QueueDraftUpdate();
     }
 
+    private string CaptureDraft()
+    {
+        var profiles = _workingProfiles.Select(profile => profile.Id == _editingProfileId
+            ? profile with { Name = _serviceName.Text.Trim(), Endpoint = _endpoint.Text.Trim(), Model = _model.Text.Trim(), ExecutablePath = _executablePath.Text.Trim() }
+            : profile);
+        return System.Text.Json.JsonSerializer.Serialize(new
+        {
+            Profiles = profiles,
+            _workingDefaultServiceId,
+            _modifiers,
+            _virtualKey,
+            TargetLanguage = SelectedComboTag(_targetLanguage, "auto"),
+            Tone = SelectedComboTag(_tonePreset, "default"),
+            Language = SelectedComboTag(_interfaceLanguagePicker, AppText.SystemLanguage),
+            Timeout = SelectedComboInt(_timeout, 30),
+            Launch = _launchAtStartup.IsChecked,
+            Sound = _playSound.IsChecked,
+            Notification = _notifyOnSuccess.IsChecked,
+            Diagnostics = _diagnosticLogging.IsChecked,
+            Opacity = _opacitySlider.Value,
+            Prompt = _customPrompt.Text.Trim(),
+        });
+    }
+
+    private void QueueDraftUpdate()
+    {
+        if (_previewOnly || _pendingDraftUpdate is not null) return;
+        _pendingDraftUpdate = Dispatcher.InvokeAsync(() =>
+        {
+            _pendingDraftUpdate = null;
+            if (!_windowClosed) UpdateDraftStatus();
+        });
+    }
+
+    private void SetOperationStatus(string message)
+    {
+        _pendingDraftUpdate?.Abort();
+        _pendingDraftUpdate = null;
+        RefreshDraftActions();
+        _status.Text = message;
+    }
+
+    private void UpdateDraftStatus()
+    {
+        var dirty = RefreshDraftActions();
+        if (!_previewOnly)
+            _status.Text = dirty ? T("Unsaved changes") : T("All changes saved");
+    }
+
+    private bool RefreshDraftActions()
+    {
+        var dirty = !_previewOnly && (_apiKey.Password.Length > 0 || CaptureDraft() != _savedDraft);
+        _saveButton!.IsEnabled = dirty && !_serviceBusy;
+        _discardButton!.IsEnabled = dirty && !_serviceBusy;
+        return dirty;
+    }
+
+    private void NavigateTo(string page)
+    {
+        if (page == _activePage) return;
+        if (RefreshDraftActions())
+        {
+            if (_serviceBusy) return;
+            var choice = System.Windows.MessageBox.Show(this, T("Save changes before switching pages?"),
+                Title, MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+            if (choice == MessageBoxResult.Cancel) return;
+            if (choice == MessageBoxResult.Yes)
+            {
+                SaveSettings();
+                if (RefreshDraftActions()) return;
+            }
+            else DiscardChanges();
+        }
+        SelectPage(page, animate: true);
+    }
+
+    private void DiscardChanges()
+    {
+        _workingProfiles = _currentSettings.AiServices.ToList();
+        _workingDefaultServiceId = _currentSettings.DefaultServiceId;
+        _modifiers = _currentSettings.HotkeyModifiers;
+        _virtualKey = _currentSettings.HotkeyVirtualKey;
+        _hotkeyField.Text = GlobalHotkeyService.Format(_modifiers, _virtualKey);
+        SelectComboValue(_targetLanguage, _currentSettings.TargetLanguage);
+        SelectComboValue(_tonePreset, _currentSettings.TonePreset);
+        SelectComboValue(_interfaceLanguagePicker, _currentSettings.InterfaceLanguage);
+        SelectComboValue(_timeout, _currentSettings.RequestTimeoutSeconds);
+        _launchAtStartup.IsChecked = _currentSettings.LaunchAtStartup;
+        _playSound.IsChecked = _currentSettings.PlaySoundOnSuccess;
+        _notifyOnSuccess.IsChecked = _currentSettings.NotifyOnSuccess;
+        _diagnosticLogging.IsChecked = _currentSettings.DiagnosticLogging;
+        _opacitySlider.Value = _currentSettings.FloaterOpacity;
+        _customPrompt.Text = _currentSettings.CustomPrompt;
+        _editingProfileId = null;
+        RebuildServiceSelector(_currentSettings.DefaultServiceId);
+        ShowServiceProfile(_workingProfiles.FirstOrDefault(profile => profile.Id == _currentSettings.DefaultServiceId));
+        UpdateDraftStatus();
+    }
     private void InitializeFields(UserSettings settings)
     {
         _endpoint.Text = "";
@@ -282,7 +414,7 @@ public sealed class SettingsWindow : Window
 
     private FrameworkElement BuildNavigation()
     {
-        var nav = new StackPanel { Margin = new Thickness(0, 2, 0, 0) };
+        var nav = new StackPanel { Margin = new Thickness(8, 14, 4, 0) };
         _navigationPanel = nav;
         _navigationToggle = new Button
         {
@@ -312,11 +444,32 @@ public sealed class SettingsWindow : Window
         };
         foreach (var item in items)
         {
+            var section = item.Id switch
+            {
+                "general" => T("SETTINGS"),
+                "advanced" => T("SYSTEM"),
+                _ => null,
+            };
+            if (section is not null)
+            {
+                var label = new TextBlock
+                {
+                    Text = section,
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = _mutedBrush,
+                    Margin = new Thickness(8, 12, 0, 6),
+                };
+                System.Windows.Automation.AutomationProperties.SetHeadingLevel(label,
+                    System.Windows.Automation.AutomationHeadingLevel.Level2);
+                _navigationSectionLabels.Add(label);
+                nav.Children.Add(label);
+            }
             _navigationItems[item.Id] = (item.Name, item.Glyph);
             var button = new Button
             {
                 Content = NavigationContent(item.Glyph, T(item.Name)),
-                Height = 30,
+                Height = 38,
                 HorizontalContentAlignment = System.Windows.HorizontalAlignment.Stretch,
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch,
                 Margin = new Thickness(0, 0, 4, 1),
@@ -330,7 +483,7 @@ public sealed class SettingsWindow : Window
             };
             button.Template = RoundedButtonTemplate(8);
             System.Windows.Automation.AutomationProperties.SetName(button, T(item.Name));
-            button.Click += (_, _) => SelectPage(item.Id, animate: true);
+            button.Click += (_, _) => NavigateTo(item.Id);
             _navigation[item.Id] = button;
             nav.Children.Add(button);
         }
@@ -341,7 +494,8 @@ public sealed class SettingsWindow : Window
         brand.Children.Add(new Image { Source = LoadGhostImage(), Width = 19, Height = 19, Stretch = System.Windows.Media.Stretch.Uniform, Margin = new Thickness(0, 0, 6, 0) });
         _navigationBrandLabel = new TextBlock { Text = "GhostEdit · Windows", FontSize = 12, Foreground = _mutedBrush, VerticalAlignment = System.Windows.VerticalAlignment.Center };
         brand.Children.Add(_navigationBrandLabel);
-        nav.Children.Add(brand);
+        nav.Children.Insert(0, brand);
+        brand.Margin = new Thickness(4, 0, 0, 14);
         return nav;
     }
 
@@ -351,7 +505,7 @@ public sealed class SettingsWindow : Window
         var animationVersion = ++_navigationAnimationVersion;
         if (_navigationColumn is not null)
         {
-            var target = collapsed ? 56d : 136d;
+            var target = collapsed ? 56d : 208d;
             if (SystemParameters.ClientAreaAnimation)
             {
                 var animation = new GridLengthAnimation
@@ -405,6 +559,8 @@ public sealed class SettingsWindow : Window
         }
         if (_navigationBrandLabel is not null)
             _navigationBrandLabel.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var label in _navigationSectionLabels)
+            label.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
         if (_navigationPanel is not null)
             foreach (var child in _navigationPanel.Children.OfType<FrameworkElement>()) child.UpdateLayout();
     }
@@ -540,12 +696,13 @@ public sealed class SettingsWindow : Window
 
     private FrameworkElement BuildPage(string title, string description, params FrameworkElement[] cards)
     {
-        var page = new StackPanel { Margin = new Thickness(0, 0, 8, 6) };
-        page.Children.Add(new TextBlock { Text = T(title), FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = _textBrush });
-        page.Children.Add(new TextBlock { Text = T(description), Foreground = _mutedBrush, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12) });
+        var header = new StackPanel { Margin = new Thickness(24, 18, 24, 14) };
+        header.Children.Add(new TextBlock { Text = T(title), FontSize = 24, FontWeight = FontWeights.SemiBold, Foreground = _textBrush });
+        header.Children.Add(new TextBlock { Text = T(description), Foreground = _mutedBrush, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 5, 0, 0) });
+        var page = new StackPanel { Margin = new Thickness(24, 14, 24, 4) };
         foreach (var card in cards)
         {
-            card.Margin = new Thickness(0, 0, 0, 9);
+            card.Margin = new Thickness(0, 0, 0, 16);
             page.Children.Add(card);
         }
         var scrollViewer = new ScrollViewer
@@ -556,7 +713,17 @@ public sealed class SettingsWindow : Window
             CanContentScroll = false,
         };
         System.Windows.Automation.AutomationProperties.SetAutomationId(scrollViewer, "SettingsPageScrollViewer");
-        return scrollViewer;
+        var layout = new DockPanel();
+        var headerSurface = new Border
+        {
+            BorderBrush = _lineBrush,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Child = header,
+        };
+        DockPanel.SetDock(headerSurface, Dock.Top);
+        layout.Children.Add(headerSurface);
+        layout.Children.Add(scrollViewer);
+        return layout;
     }
 
     private FrameworkElement StyleCombo(ComboBox combo)
@@ -794,7 +961,7 @@ public sealed class SettingsWindow : Window
         _workingProfiles = AiServiceProfileOperations.AddIndependent(_workingProfiles, profile);
         RebuildServiceSelector(profile.Id);
         ShowServiceProfile(profile);
-        _status.Text = T("New {0} profile is a draft. Save changes to keep it; the marked default remains active until then.", definition.Name);
+        SetOperationStatus(T("New {0} profile is a draft. Save changes to keep it; the marked default remains active until then.", definition.Name));
     }
 
     private void SelectProviderFromCatalog()
@@ -825,7 +992,7 @@ public sealed class SettingsWindow : Window
         _workingProfiles = AiServiceProfileOperations.AddIndependent(_workingProfiles, draft);
         RebuildServiceSelector(draft.Id);
         ShowServiceProfile(draft);
-        _status.Text = T("New {0} profile is a draft. Save changes to keep it; the marked default remains active until then.", definition.Name);
+        SetOperationStatus(T("New {0} profile is a draft. Save changes to keep it; the marked default remains active until then.", definition.Name));
     }
 
     private void SelectServiceProfile()
@@ -936,7 +1103,7 @@ public sealed class SettingsWindow : Window
     private async Task RefreshModelsAsync()
     {
         if (_serviceBusy || _windowClosed) return;
-        if (_previewOnly && !_allowModelRefreshInPreview) { _status.Text = T("Model refresh is disabled in developer preview."); return; }
+        if (_previewOnly && !_allowModelRefreshInPreview) { SetOperationStatus(T("Model refresh is disabled in developer preview.")); return; }
         var profiles = FlushSelectedProfile(_workingProfiles);
         var profile = profiles.FirstOrDefault(p => p.Id == _editingProfileId);
         if (profile is null) return;
@@ -947,7 +1114,7 @@ public sealed class SettingsWindow : Window
         try
         {
             SetServiceBusy(true);
-            _status.Text = T("Loading model names…");
+            SetOperationStatus(T("Loading model names…"));
             using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
             var names = await EasyDictModelCatalog.FetchAsync(http, profile, _store.ReadServiceApiKey(profile), operation.Token);
             if (_windowClosed) return;
@@ -955,16 +1122,16 @@ public sealed class SettingsWindow : Window
             foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase))
                 _model.Items.Add(new ComboBoxItem { Content = name, Tag = name });
             _model.Text = profile.Model;
-            _status.Text = names.Count == 0 ? T("No models were returned. Enter a model name manually.") : T("Loaded {0} model names.", names.Count);
+            SetOperationStatus(names.Count == 0 ? T("No models were returned. Enter a model name manually.") : T("Loaded {0} model names.", names.Count));
         }
         catch (OperationCanceledException)
         {
             if (!_windowClosed)
-                _status.Text = _windowLifetime.IsCancellationRequested ? "" : T("Model list request timed out.");
+                SetOperationStatus(_windowLifetime.IsCancellationRequested ? "" : T("Model list request timed out."));
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or Easydict.TranslationService.TranslationException)
         {
-            if (!_windowClosed) _status.Text = T("Model list could not be loaded. Check the service configuration and try again.");
+            if (!_windowClosed) SetOperationStatus(T("Model list could not be loaded. Check the service configuration and try again."));
         }
         finally
         {
@@ -1134,7 +1301,7 @@ public sealed class SettingsWindow : Window
         _useAsDefault.IsEnabled = !busy;
         _addProfileButton?.SetCurrentValue(IsEnabledProperty, !busy);
         _probeMagpie.IsEnabled = !busy && !_previewOnly && SelectedComboTag(_providerPicker, "custom-openai") == "magpie";
-        _saveButton?.SetCurrentValue(IsEnabledProperty, !busy && !_previewOnly);
+        RefreshDraftActions();
         _refreshModels.IsEnabled = !busy && (!_previewOnly || _allowModelRefreshInPreview) && (AiServiceCatalog.Get(SelectedComboTag(_providerPicker, "custom-openai")).ModelSource is "Live provider catalog" or "Refresh from running server" or "Static suggestions" or "CLI discovery on explicit request");
         _testConnection.IsEnabled = !busy && !_previewOnly;
     }
@@ -1142,31 +1309,33 @@ public sealed class SettingsWindow : Window
     private Border MakeCard(string title, string description, params FrameworkElement[] rows)
     {
         var content = new StackPanel();
-        content.Children.Add(new TextBlock { Text = T(title), FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = _textBrush });
-        content.Children.Add(new TextBlock { Text = T(description), FontSize = 12, Foreground = _mutedBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 6) });
         foreach (var row in rows) content.Children.Add(row);
-        return new Border
+        var group = new StackPanel();
+        group.Children.Add(new TextBlock { Text = T(title), FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = _textBrush });
+        group.Children.Add(new TextBlock { Text = T(description), FontSize = 13, Foreground = _mutedBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 10) });
+        group.Children.Add(new Border
         {
             Background = _cardBrush,
             BorderBrush = _lineBrush,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(9),
-            Padding = new Thickness(13, 10, 13, 5),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(14, 4, 14, 4),
             Child = content,
-        };
+        });
+        return new Border { Child = group };
     }
 
     private FrameworkElement SettingRow(string title, string subtitle, UIElement control)
     {
         if (control is ComboBox comboBox) StyleCombo(comboBox);
         if (control is CheckBox checkBox) StyleCheckBox(checkBox);
-        var grid = new Grid { Margin = new Thickness(0, 5, 0, 4) };
+        var grid = new Grid { Margin = new Thickness(0, 9, 0, 9) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var text = new StackPanel { Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = System.Windows.VerticalAlignment.Center };
-        text.Children.Add(new TextBlock { Text = T(title), Foreground = _textBrush });
+        text.Children.Add(new TextBlock { Text = T(title), Foreground = _textBrush, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
         text.Children.Add(new TextBlock { Text = T(subtitle), Foreground = _mutedBrush, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
         if (control is not CheckBox) grid.Children.Add(text);
         if (control is FrameworkElement frameworkElement)
@@ -1203,7 +1372,7 @@ public sealed class SettingsWindow : Window
         if (control is not CheckBox) grid.Children.Add(control);
         grid.SizeChanged += (_, _) =>
         {
-            var narrow = grid.ActualWidth < 680;
+            var narrow = grid.ActualWidth < 460;
             grid.ColumnDefinitions[0].Width = narrow ? new GridLength(1, GridUnitType.Star) : new GridLength(0.58, GridUnitType.Star);
             grid.ColumnDefinitions[1].Width = narrow ? new GridLength(0) : new GridLength(0.42, GridUnitType.Star);
             if (control is not CheckBox && !isLongEditor)
@@ -1401,6 +1570,7 @@ public sealed class SettingsWindow : Window
         checkBox.MinHeight = 28;
         checkBox.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
         var root = new FrameworkElementFactory(typeof(Grid), "Layout");
+        root.SetValue(Grid.BackgroundProperty, System.Windows.Media.Brushes.Transparent);
         root.SetValue(FrameworkElement.HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Stretch);
         root.SetValue(FrameworkElement.VerticalAlignmentProperty, System.Windows.VerticalAlignment.Stretch);
         root.AddHandler(FrameworkElement.LoadedEvent, new RoutedEventHandler((sender, _) =>
@@ -1649,7 +1819,7 @@ public sealed class SettingsWindow : Window
         var modifiers = Keyboard.Modifiers;
         if (modifiers == ModifierKeys.None)
         {
-            _status.Text = T("Add Ctrl, Shift, Alt, or Win to the shortcut.");
+            SetOperationStatus(T("Add Ctrl, Shift, Alt, or Win to the shortcut."));
             return;
         }
         _modifiers = 0;
@@ -1659,13 +1829,13 @@ public sealed class SettingsWindow : Window
         if ((modifiers & ModifierKeys.Windows) != 0) _modifiers |= HotkeyDefaults.ModWin;
         _virtualKey = (uint)KeyInterop.VirtualKeyFromKey(key);
         _hotkeyField.Text = GlobalHotkeyService.Format(_modifiers, _virtualKey);
-        _status.Text = T("Shortcut will be checked when you save.");
+        SetOperationStatus(T("Shortcut will be checked when you save."));
     }
 
     private void SaveSettings()
     {
         if (_previewOnly) return;
-        if (_serviceBusy) { _status.Text = T("Wait for the AI service check to finish."); return; }
+        if (_serviceBusy) { SetOperationStatus(T("Wait for the AI service check to finish.")); return; }
         _workingProfiles = FlushSelectedProfile(_workingProfiles);
         var defaultId = _workingDefaultServiceId;
         if (string.IsNullOrWhiteSpace(defaultId) || !_workingProfiles.Any(p => p.Id == defaultId))
@@ -1674,20 +1844,20 @@ public sealed class SettingsWindow : Window
         if (defaultProfile is null)
         {
             SelectPage("service", animate: true);
-            _status.Text = T("Add an AI service before saving settings.");
+            SetOperationStatus(T("Add an AI service before saving settings."));
             return;
         }
         var defaultDefinition = AiServiceCatalog.Get(defaultProfile.Provider);
         if (defaultDefinition.UsesEndpoint && (!Uri.TryCreate(defaultProfile.Endpoint, UriKind.Absolute, out var endpoint) || endpoint.Scheme is not ("http" or "https")))
         {
             SelectPage("service", animate: true);
-            _status.Text = T("Enter a valid http or https endpoint for the default service.");
+            SetOperationStatus(T("Enter a valid http or https endpoint for the default service."));
             return;
         }
         if (RequiresExplicitModel(defaultProfile) && string.IsNullOrWhiteSpace(defaultProfile.Model))
         {
             SelectPage("service", animate: true);
-            _status.Text = T("Enter a model name for the default service.");
+            SetOperationStatus(T("Enter a model name for the default service."));
             return;
         }
 
@@ -1733,7 +1903,7 @@ public sealed class SettingsWindow : Window
                 }
             }, out var error))
             {
-                _status.Text = saveFailure is null ? T(error) : T("Settings could not be saved. Previous settings and shortcut remain active.");
+                SetOperationStatus(saveFailure is null ? T(error) : T("Settings could not be saved. Previous settings and shortcut remain active."));
                 return;
             }
 
@@ -1746,13 +1916,14 @@ public sealed class SettingsWindow : Window
             _onSaved(updated);
             _apiKey.Clear();
             ShowServiceProfile(_workingProfiles.FirstOrDefault(p => p.Id == _editingProfileId));
-            _status.Text = interfaceLanguageChanged
+            _savedDraft = CaptureDraft();
+            SetOperationStatus(interfaceLanguageChanged
                 ? T("Settings saved. Reopen Settings to apply the display language.")
-                : T("Settings saved.");
+                : T("Settings saved."));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException or System.Security.Cryptography.CryptographicException)
         {
-            _status.Text = T("Settings could not be saved.");
+            SetOperationStatus(T("Settings could not be saved."));
         }
     }
 

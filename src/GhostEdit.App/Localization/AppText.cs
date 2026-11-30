@@ -12,8 +12,13 @@ public static class AppText
     private static readonly IReadOnlyDictionary<string, string> Chinese = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["Settings"] = "设置",
+        ["SETTINGS"] = "设置",
         ["Tune GhostEdit to fit your writing workflow."] = "根据你的写作习惯调整 GhostEdit。",
         ["Save changes"] = "保存更改",
+        ["Discard changes"] = "放弃更改",
+        ["Unsaved changes"] = "有未保存的更改",
+        ["All changes saved"] = "所有更改已保存",
+        ["Save changes before switching pages?"] = "切换页面前保存更改？",
         ["Preview only"] = "仅供预览",
         ["Developer preview: settings are read-only and will not be saved."] = "开发预览：设置为只读，不会保存。",
         ["Collapse"] = "收起",
@@ -36,6 +41,7 @@ public static class AppText
         ["Interface language"] = "界面语言",
         ["Choose System, 简体中文, or English. Applies when Settings is reopened."] = "选择跟随系统、简体中文或 English；重新打开设置后生效。",
         ["System"] = "跟随系统",
+        ["SYSTEM"] = "系统",
         ["简体中文"] = "简体中文",
         ["English"] = "English",
         ["Target language"] = "目标语言",
