@@ -30,3 +30,9 @@ When drafting emails or messaging colleagues, select any sentence you want to do
 ## Getting GhostEdit
 
 Compatible with 64-bit Windows 10 (version 2004 or later) and Windows 11. Run the installer to start GhostEdit from the Windows Start menu.
+
+## Project and License
+
+GhostEdit for Windows is a native Windows adaptation of the original GhostEdit project. [Original GhostEdit repository](https://github.com/nareshnavinash/GhostEdit) · [Original native macOS repository](https://github.com/nareshnavinash/GhostEdit-mac-app)
+
+The Windows project is licensed under GNU GPL v3.0. Third-party components retain their own licenses. [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Privacy](PRIVACY.md) · [Security](SECURITY.md)
