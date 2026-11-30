@@ -20,7 +20,7 @@ public sealed record UserSettings
     public bool LaunchAtStartup { get; init; }
     public bool PlaySoundOnSuccess { get; init; } = true;
     public bool NotifyOnSuccess { get; init; }
-    public double FloaterOpacity { get; init; } = 0.10;
+    public double FloaterOpacity { get; init; } = 0.86;
     public int RequestTimeoutSeconds { get; init; } = 30;
     public string CustomPrompt { get; init; } = "";
     public bool DiagnosticLogging { get; init; }
@@ -98,7 +98,7 @@ public sealed class SettingsStore
         TargetLanguage = SettingsOptions.Languages.ContainsKey(language) ? language : "auto",
         TonePreset = SettingsOptions.TonePresets.ContainsKey(tone) ? tone : "default",
         InterfaceLanguage = AppText.IsSupported(interfaceLanguage) ? interfaceLanguage : AppText.SystemLanguage,
-        FloaterOpacity = double.IsFinite(settings.FloaterOpacity) ? Math.Clamp(settings.FloaterOpacity, 0.0, 1.0) : 0.10,
+        FloaterOpacity = double.IsFinite(settings.FloaterOpacity) ? Math.Clamp(settings.FloaterOpacity, 0.0, 1.0) : 0.86,
         RequestTimeoutSeconds = Math.Clamp(settings.RequestTimeoutSeconds, 10, 120),
         CustomPrompt = (settings.CustomPrompt ?? "").Trim(),
         AiServices = services,

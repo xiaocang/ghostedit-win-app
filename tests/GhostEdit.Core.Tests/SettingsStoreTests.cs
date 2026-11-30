@@ -78,7 +78,7 @@ public sealed class SettingsStoreTests
         var normalized = SettingsStore.Normalize(null);
         Assert.Equal("auto", normalized.TargetLanguage);
         Assert.Equal("default", normalized.TonePreset);
-        Assert.Equal(0.10, normalized.FloaterOpacity);
+        Assert.Equal(0.86, normalized.FloaterOpacity);
         Assert.Empty(normalized.AiServices);
     }
 
