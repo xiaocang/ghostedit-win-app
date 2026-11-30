@@ -11,9 +11,13 @@ failure/empty-result checks and packaging-contract assertions on pull requests,
 master pushes, and manual runs. No credentials, user settings, desktop input or
 live AI requests are used.
 
-`.github/workflows/release.yml` accepts strict `vMAJOR.MINOR.PATCH` tags with an
-optional SemVer prerelease suffix, or a manual version label. Both paths run the
-same regression gate, download and verify the pinned Inno Setup 6.7.3 NuGet
+Pushing `vMAJOR.MINOR.PATCH` triggers a GitHub release. Pushing
+`vMAJOR.MINOR.PATCH-rcN` (such as `v1.2.3-rc10`) triggers a GitHub prerelease.
+All version components and `N` use decimal digits. The installer requires
+`MAJOR`, `MINOR`, and `PATCH` to be in the range 0–65535 with no leading zeroes.
+
+Tag pushes and manual runs use the same regression gate, download and verify
+the pinned Inno Setup 6.7.3 NuGet
 compiler package, extract it on the disposable Windows hosted runner, build the
 versioned setup EXE and SHA256, and upload those two artifacts.
 Manual runs never publish. A tag creates a GitHub Release only after exact asset

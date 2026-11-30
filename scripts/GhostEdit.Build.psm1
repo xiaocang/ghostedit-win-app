@@ -5,12 +5,19 @@ function Resolve-GhostEditVersion {
     param(
         [Parameter(Mandatory)]
         [ValidateNotNullOrEmpty()]
-        [string] $Tag
+        [string] $Tag,
+
+        [switch] $ForReleaseTag
     )
 
     $match = [regex]::Match($Tag, '\Av(?<major>0|[1-9][0-9]*)\.(?<minor>0|[1-9][0-9]*)\.(?<patch>0|[1-9][0-9]*)(?:-(?<pre>(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?\z')
     if (-not $match.Success) {
         throw "Invalid version tag '$Tag'. Expected vMAJOR.MINOR.PATCH with an optional SemVer prerelease suffix."
+    }
+
+    $prerelease = $match.Groups['pre']
+    if ($ForReleaseTag -and $prerelease.Success -and $prerelease.Value -cnotmatch '\Arc[0-9]+\z') {
+        throw "Invalid release tag '$Tag'. Expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rcN."
     }
 
     $partStrings = @($match.Groups['major'].Value, $match.Groups['minor'].Value, $match.Groups['patch'].Value)
@@ -23,7 +30,7 @@ function Resolve-GhostEditVersion {
         Tag = $Tag
         Version = $Tag.Substring(1)
         BaseVersion = "$($parts[0]).$($parts[1]).$($parts[2])"
-        IsPrerelease = $match.Groups['pre'].Success
+        IsPrerelease = $prerelease.Success
     }
 }
 
