@@ -31,8 +31,14 @@ function Find-GhostEditIscc {
     [CmdletBinding()]
     param([string] $IsccPath)
 
+    if (-not [string]::IsNullOrWhiteSpace($IsccPath)) {
+        if (-not (Test-Path -LiteralPath $IsccPath -PathType Leaf)) {
+            throw "Inno Setup 6 compiler (ISCC.exe) was not found at the explicit -IsccPath '$IsccPath'."
+        }
+        return (Resolve-Path -LiteralPath $IsccPath).Path
+    }
+
     $candidates = [Collections.Generic.List[string]]::new()
-    if (-not [string]::IsNullOrWhiteSpace($IsccPath)) { $candidates.Add($IsccPath) }
     if (-not [string]::IsNullOrWhiteSpace($env:INNO_SETUP_ISCC)) { $candidates.Add($env:INNO_SETUP_ISCC) }
     if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) {
         $candidates.Add((Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'))
